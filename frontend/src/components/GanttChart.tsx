@@ -303,11 +303,9 @@ export default function GanttChart({
 
   const tasksMap = new Map(scenario.tasks.map((task) => [task.id, task]));
   const loopStartTaskId =
-    scenario.loop?.start_task_id ?? scenario.tasks[0]?.id ?? null;
+    scenario.loop?.start_task_id || null;
   const loopReleaseTaskId =
-    scenario.loop?.release_after_task_id ??
-    scenario.tasks.at(-1)?.id ??
-    null;
+    scenario.loop?.release_after_task_id || null;
   const instances = useMemo<GanttInstance[]>(
     () => {
       const scheduledInstances =

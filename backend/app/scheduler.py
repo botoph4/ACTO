@@ -79,33 +79,27 @@ def _validate(scenario: Scenario) -> list[Diagnostic]:
             )
         )
 
-    if (
-        scenario.tasks
-        and scenario.repeat_count > 1
-        and (
-            scenario.loop is None
-            or not scenario.loop.start_task_id
-            or not scenario.loop.release_after_task_id
-        )
-    ):
-        errors.append(
-            Diagnostic(
-                level="error",
-                title="未指定循环边界",
-                detail="请指定循环起始和终止动作",
-            )
-        )
-    elif scenario.loop:
-        for label, task_id in (
-            ("循环起点", scenario.loop.start_task_id),
-            ("回跳触发动作", scenario.loop.release_after_task_id),
+    if scenario.tasks:
+        loop_start = scenario.loop.start_task_id if scenario.loop else ""
+        loop_end = scenario.loop.release_after_task_id if scenario.loop else ""
+        for title, task_id, action_name in (
+            ("缺少循环开始", loop_start, "循环开始"),
+            ("缺少循环结束", loop_end, "循环结束"),
         ):
-            if task_id not in task_set:
+            if scenario.repeat_count > 1 and not task_id:
                 errors.append(
                     Diagnostic(
                         level="error",
-                        title="循环边界不存在",
-                        detail=f"{label}引用了不存在的动作：{task_id}。",
+                        title=title,
+                        detail=f"请设置{action_name}动作。",
+                    )
+                )
+            elif task_id and task_id not in task_set:
+                errors.append(
+                    Diagnostic(
+                        level="error",
+                        title=title,
+                        detail=f"引用的动作已不存在：{task_id}。",
                     )
                 )
 

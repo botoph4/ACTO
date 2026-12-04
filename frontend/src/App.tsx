@@ -852,10 +852,18 @@ export default function App() {
 
   const setLoopStart = (taskId: string) => {
     if (!scenario) return;
-    const releaseTaskId =
-      scenario.loop?.release_after_task_id ??
-      scenario.tasks.at(-1)?.id;
-    if (!releaseTaskId) return;
+    const releaseTaskId = scenario.loop?.release_after_task_id ?? "";
+    if (scenario.loop?.start_task_id === taskId) {
+      updateScenario({
+        ...scenario,
+        loop: {
+          start_task_id: "",
+          release_after_task_id: releaseTaskId,
+        },
+      });
+      showToast("已取消循环开始动作", "info");
+      return;
+    }
     updateScenario({
       ...scenario,
       loop: {
@@ -868,10 +876,18 @@ export default function App() {
 
   const setLoopEnd = (taskId: string) => {
     if (!scenario) return;
-    const startTaskId =
-      scenario.loop?.start_task_id ??
-      scenario.tasks[0]?.id;
-    if (!startTaskId) return;
+    const startTaskId = scenario.loop?.start_task_id ?? "";
+    if (scenario.loop?.release_after_task_id === taskId) {
+      updateScenario({
+        ...scenario,
+        loop: {
+          start_task_id: startTaskId,
+          release_after_task_id: "",
+        },
+      });
+      showToast("已取消循环结束动作", "info");
+      return;
+    }
     updateScenario({
       ...scenario,
       loop: {
@@ -1051,6 +1067,8 @@ export default function App() {
       name,
       description: "空白工作表",
       repeat_count: 1,
+      loop: null,
+      ct_range: null,
       tasks: [],
     });
     setWorksheets((current) => [...current, worksheet]);
@@ -1323,15 +1341,19 @@ export default function App() {
   );
   const repeatCount = scenario.repeat_count ?? 1;
   const loopStartTaskId =
-    scenario.loop?.start_task_id ?? scenario.tasks[0]?.id ?? null;
+    scenario.loop?.start_task_id || null;
   const loopReleaseTaskId =
-    scenario.loop?.release_after_task_id ??
+    scenario.loop?.release_after_task_id || null;
+  const ctStartTaskId =
+    scenario.ct_range?.start_task_id ??
+    loopStartTaskId ??
+    scenario.tasks[0]?.id ??
+    null;
+  const ctEndTaskId =
+    scenario.ct_range?.end_task_id ??
+    loopReleaseTaskId ??
     scenario.tasks.at(-1)?.id ??
     null;
-  const ctStartTaskId =
-    scenario.ct_range?.start_task_id ?? loopStartTaskId;
-  const ctEndTaskId =
-    scenario.ct_range?.end_task_id ?? loopReleaseTaskId;
   const cycleTiming =
     hasErrors || !schedule
       ? null
@@ -1826,18 +1848,10 @@ export default function App() {
             ctStartTaskId={ctStartTaskId}
             ctEndTaskId={ctEndTaskId}
             onRepeatCountChange={(count) => {
-              const nextLoop =
-                scenario.loop ??
-                (scenario.tasks.length
-                  ? {
-                      start_task_id: scenario.tasks[0].id,
-                      release_after_task_id: scenario.tasks.at(-1)!.id,
-                    }
-                  : null);
               const nextScenario = {
                 ...scenario,
                 repeat_count: count,
-                loop: nextLoop,
+                loop: scenario.loop,
               };
               updateScenario(nextScenario);
               setSchedule((current) =>

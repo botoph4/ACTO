@@ -176,10 +176,11 @@ export default function RepeatSummary({
             onChange={(event) =>
               onLoopChange(
                 event.target.value,
-                loopReleaseTaskId ?? tasks.at(-1)?.id ?? "",
+                loopReleaseTaskId ?? "",
               )
             }
           >
+            <option value="">未设置</option>
             {tasks.map((task) => (
               <option value={task.id} key={task.id}>
                 {codeById.get(task.id)} · {task.name}
@@ -195,11 +196,12 @@ export default function RepeatSummary({
             disabled={!tasks.length}
             onChange={(event) =>
               onLoopChange(
-                loopStartTaskId ?? tasks[0]?.id ?? "",
+                loopStartTaskId ?? "",
                 event.target.value,
               )
             }
           >
+            <option value="">未设置</option>
             {tasks.map((task) => (
               <option value={task.id} key={task.id}>
                 {codeById.get(task.id)} · {task.name}

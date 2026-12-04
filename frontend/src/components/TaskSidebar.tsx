@@ -418,13 +418,9 @@ export default function TaskSidebar({
                     selected={task.id === selectedTaskId}
                     critical={criticalIds.has(task.id)}
                     taskCode={taskCodes.get(task.id) ?? "—"}
-                    isLoopStart={
-                      (scenario.loop?.start_task_id ??
-                        scenario.tasks[0]?.id) === task.id
-                    }
+                    isLoopStart={scenario.loop?.start_task_id === task.id}
                     isLoopEnd={
-                      (scenario.loop?.release_after_task_id ??
-                        scenario.tasks.at(-1)?.id) === task.id
+                      scenario.loop?.release_after_task_id === task.id
                     }
                     onSelect={() => onSelect(task.id)}
                     onSetLoopStart={() => onSetLoopStart(task.id)}

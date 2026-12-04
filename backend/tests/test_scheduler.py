@@ -231,7 +231,7 @@ def test_manual_start_applies_to_first_repeated_cycle():
     assert result.metrics.makespan == 7
 
 
-def test_repeated_scenario_requires_loop_start_and_end():
+def test_repeated_scenario_reports_missing_loop_start_and_end():
     scenario = Scenario(
         id="missing-loop",
         name="missing-loop",
@@ -247,10 +247,61 @@ def test_repeated_scenario_requires_loop_start_and_end():
     with pytest.raises(ScheduleValidationError) as error:
         solve_schedule(scenario, time_limit_seconds=1)
 
-    assert any(
-        item.detail == "请指定循环起始和终止动作"
-        for item in error.value.diagnostics
+    assert [item.title for item in error.value.diagnostics] == [
+        "缺少循环开始",
+        "缺少循环结束",
+    ]
+
+
+def test_repeated_scenario_reports_only_missing_loop_end():
+    scenario = Scenario(
+        id="missing-loop-end",
+        name="missing-loop-end",
+        repeat_count=2,
+        loop=LoopConfig(
+            start_task_id="task",
+            release_after_task_id="",
+        ),
+        lanes=[
+            Lane(id="arm", name="Arm", short_name="A", color="#000000"),
+        ],
+        tasks=[
+            Task(id="task", name="Task", lane="arm", duration=1, color="#111111"),
+        ],
     )
+
+    with pytest.raises(ScheduleValidationError) as error:
+        solve_schedule(scenario, time_limit_seconds=1)
+
+    assert [item.title for item in error.value.diagnostics] == [
+        "缺少循环结束",
+    ]
+
+
+def test_deleted_loop_boundaries_use_short_diagnostics():
+    scenario = Scenario(
+        id="stale-loop",
+        name="stale-loop",
+        repeat_count=2,
+        loop=LoopConfig(
+            start_task_id="deleted-start",
+            release_after_task_id="deleted-end",
+        ),
+        lanes=[
+            Lane(id="arm", name="Arm", short_name="A", color="#000000"),
+        ],
+        tasks=[
+            Task(id="task", name="Task", lane="arm", duration=1, color="#111111"),
+        ],
+    )
+
+    with pytest.raises(ScheduleValidationError) as error:
+        solve_schedule(scenario, time_limit_seconds=1)
+
+    assert [item.title for item in error.value.diagnostics] == [
+        "缺少循环开始",
+        "缺少循环结束",
+    ]
 
 
 def test_legacy_stop_after_is_merged_into_dependencies():
