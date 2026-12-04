@@ -79,7 +79,23 @@ def _validate(scenario: Scenario) -> list[Diagnostic]:
             )
         )
 
-    if scenario.loop:
+    if (
+        scenario.tasks
+        and scenario.repeat_count > 1
+        and (
+            scenario.loop is None
+            or not scenario.loop.start_task_id
+            or not scenario.loop.release_after_task_id
+        )
+    ):
+        errors.append(
+            Diagnostic(
+                level="error",
+                title="未指定循环边界",
+                detail="请指定循环起始和终止动作",
+            )
+        )
+    elif scenario.loop:
         for label, task_id in (
             ("循环起点", scenario.loop.start_task_id),
             ("回跳触发动作", scenario.loop.release_after_task_id),

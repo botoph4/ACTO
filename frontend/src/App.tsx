@@ -302,10 +302,15 @@ export default function App() {
     () => (schedulingScenario ? JSON.stringify(schedulingScenario) : ""),
     [schedulingScenario],
   );
+  const hasScheduleAttempt =
+    schedule != null || appliedScheduleKey !== "";
   const isScheduleDirty =
-    schedule != null &&
-    appliedScheduleKey !== "" &&
-    schedulingKey !== appliedScheduleKey;
+    scenario != null &&
+    scenario.tasks.length > 0 &&
+    !isScheduling &&
+    (!hasScheduleAttempt ||
+      (appliedScheduleKey !== "" &&
+        schedulingKey !== appliedScheduleKey));
 
   const showToast = useCallback(
     (message: string, tone: ToastState["tone"] = "success") => {
@@ -589,6 +594,7 @@ export default function App() {
       options: { signal?: AbortSignal; announce?: boolean } = {},
     ) => {
       setIsScheduling(true);
+      setScheduleDiagnostics([]);
       const targetKey = JSON.stringify(target);
       try {
         const result = await requestSchedule(target, options.signal);
@@ -619,6 +625,7 @@ export default function App() {
           setAuthUser(null);
         }
         lastScheduledKey.current = "";
+        setAppliedScheduleKey(targetKey);
         const diagnostics =
           error instanceof ApiError && error.diagnostics.length
             ? error.diagnostics
@@ -667,8 +674,19 @@ export default function App() {
     if (!activeWorksheetId || !schedulingScenario) return;
     if (initiallyScheduledWorksheet.current === activeWorksheetId) return;
     initiallyScheduledWorksheet.current = activeWorksheetId;
+    if (!schedulingScenario.tasks.length) return;
     void runSchedule(schedulingScenario);
   }, [activeWorksheetId, schedulingScenario, runSchedule]);
+
+  useEffect(() => {
+    if (!activeWorksheetId || !scenario || scenario.tasks.length > 0) return;
+    setSchedule(null);
+    setAppliedScheduleKey("");
+    setScheduleDiagnostics([]);
+    lastScheduledKey.current = "";
+    baselineCaptured.current = false;
+    setBaselineMakespan(null);
+  }, [activeWorksheetId, scenario?.tasks.length]);
 
   const updateTask = (taskId: string, patch: Partial<Task>) => {
     updateScenario((current) => ({
@@ -1289,14 +1307,20 @@ export default function App() {
       .filter((task) => task.critical)
       .map((task) => task.template_id ?? task.id) ?? [],
   );
+  const visibleScheduleDiagnostics =
+    scenario.tasks.length > 0 && !isScheduleDirty
+      ? scheduleDiagnostics
+      : [];
   const primaryDiagnostic =
-    scheduleDiagnostics.find((item) => item.level === "error") ??
-    scheduleDiagnostics.find((item) => item.level === "warning") ??
-    scheduleDiagnostics.find((item) => item.level === "info");
-  const errorDiagnostics = scheduleDiagnostics.filter(
+    visibleScheduleDiagnostics.find((item) => item.level === "error") ??
+    visibleScheduleDiagnostics.find((item) => item.level === "warning") ??
+    visibleScheduleDiagnostics.find((item) => item.level === "info");
+  const errorDiagnostics = visibleScheduleDiagnostics.filter(
     (item) => item.level === "error",
   );
-  const hasErrors = scheduleDiagnostics.some((item) => item.level === "error");
+  const hasErrors = visibleScheduleDiagnostics.some(
+    (item) => item.level === "error",
+  );
   const repeatCount = scenario.repeat_count ?? 1;
   const loopStartTaskId =
     scenario.loop?.start_task_id ?? scenario.tasks[0]?.id ?? null;

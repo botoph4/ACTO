@@ -302,31 +302,68 @@ export default function GanttChart({
   const lastFitRepeatCount = useRef(repeatCount);
 
   const tasksMap = new Map(scenario.tasks.map((task) => [task.id, task]));
-  const scheduledMap = new Map<string, ScheduledTask>();
-  for (const task of schedule?.scheduled_tasks ?? []) {
-    const templateId = task.template_id ?? task.id;
-    if (!scheduledMap.has(templateId)) scheduledMap.set(templateId, task);
-  }
   const loopStartTaskId =
     scenario.loop?.start_task_id ?? scenario.tasks[0]?.id ?? null;
   const loopReleaseTaskId =
     scenario.loop?.release_after_task_id ??
     scenario.tasks.at(-1)?.id ??
     null;
-  const batchMakespan = schedule?.metrics.makespan ?? 0;
   const instances = useMemo<GanttInstance[]>(
-    () =>
-      (schedule?.scheduled_tasks ?? []).map((task) => {
-        const repeatIndex = (task.iteration ?? 1) - 1;
-        return {
-          ...task,
-          instanceId: task.id,
-          templateId: task.template_id ?? task.id,
-          repeatIndex,
-        };
-      }),
-    [schedule],
+    () => {
+      const scheduledInstances =
+        schedule?.scheduled_tasks.map((task) => {
+          const repeatIndex = (task.iteration ?? 1) - 1;
+          return {
+            ...task,
+            instanceId: task.id,
+            templateId: task.template_id ?? task.id,
+            repeatIndex,
+          };
+        }) ?? [];
+      const scheduledTemplates = new Set(
+        scheduledInstances.map((task) => task.templateId),
+      );
+      let cursor = scheduledInstances.reduce(
+        (maximum, task) => Math.max(maximum, task.end),
+        0,
+      );
+      const draftInstances = scenario.tasks
+        .filter((task) => !scheduledTemplates.has(task.id))
+        .map((task) => {
+          const start = task.manual_start ?? cursor;
+          const end = start + task.duration;
+          cursor = Math.max(cursor, end);
+          return {
+            id: `draft_${task.id}`,
+            start,
+            end,
+            duration: task.duration,
+            lane: task.lane,
+            critical: false,
+            waiting_for_dependency: 0,
+            waiting_for_resource: 0,
+            driver: null,
+            template_id: task.id,
+            iteration: 1,
+            instanceId: `draft_${task.id}`,
+            templateId: task.id,
+            repeatIndex: 0,
+          };
+        });
+      return [...scheduledInstances, ...draftInstances];
+    },
+    [schedule, scenario.tasks],
   );
+  const scheduledMap = new Map<string, ScheduledTask>();
+  for (const task of instances) {
+    const templateId = task.templateId;
+    if (!scheduledMap.has(templateId)) scheduledMap.set(templateId, task);
+  }
+  const draftMakespan = instances.reduce(
+    (maximum, task) => Math.max(maximum, task.end),
+    0,
+  );
+  const batchMakespan = schedule?.metrics.makespan ?? draftMakespan;
   const instanceByTemplateIteration = useMemo(
     () =>
       new Map(
@@ -1327,15 +1364,20 @@ export default function GanttChart({
                   <LoaderCircle size={12} className="spin" />
                   求解中
                 </span>
-              ) : isScheduleDirty ? (
-                <span className="solve-status solve-status-dirty">
-                  <AlertCircle size={12} />
-                  待重新优化
-                </span>
               ) : hasErrors ? (
                 <span className="solve-status solve-status-error">
                   <AlertCircle size={12} />
                   约束异常 · {errorCount} 项
+                </span>
+              ) : scenario.tasks.length === 0 ? (
+                <span className="solve-status">
+                  <span className="status-dot" />
+                  等待添加动作
+                </span>
+              ) : isScheduleDirty ? (
+                <span className="solve-status solve-status-dirty">
+                  <AlertCircle size={12} />
+                  待重新优化
                 </span>
               ) : (
                 <span className="solve-status">
@@ -1351,10 +1393,12 @@ export default function GanttChart({
                 ? `已选择前置动作 ${taskCodes.get(linkSourceId) ?? ""} · 点击目标动作左侧节点`
                 : selectedDependency
                 ? `已选依赖 ${taskCodes.get(selectedDependency.sourceId) ?? ""} → ${taskCodes.get(selectedDependency.targetId) ?? ""} · 点击新端点修改，Delete 删除`
-                : isScheduleDirty
-                ? "流程已修改 · 点击“重新优化”更新排程结果"
                 : hasErrors
                 ? "排程未更新 · 请根据上方异常信息修复当前工作表"
+                : scenario.tasks.length === 0
+                ? "新建动作后可拖入甘特图，先完成排布再点击“重新优化”"
+                : isScheduleDirty
+                ? "流程已修改 · 点击“重新优化”更新排程结果"
                 : schedule
                 ? `${schedule.algorithm} · ${schedule.solve_time_ms} ms · 单循环模板 ×${repeatCount}`
                 : "正在读取排程结果"}

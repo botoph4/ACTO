@@ -1,7 +1,8 @@
+import pytest
+
 from app.demo import DEMO_SCENARIO
-from app.models import Lane, Scenario, Task
-from app.models import LoopConfig
-from app.scheduler import solve_schedule
+from app.models import Lane, LoopConfig, Scenario, Task
+from app.scheduler import ScheduleValidationError, solve_schedule
 
 
 def test_demo_schedule_is_parallel_and_has_critical_path():
@@ -199,6 +200,10 @@ def test_manual_start_applies_to_first_repeated_cycle():
         id="manual-repeat",
         name="manual-repeat",
         repeat_count=2,
+        loop=LoopConfig(
+            start_task_id="task",
+            release_after_task_id="task",
+        ),
         lanes=[
             Lane(id="arm", name="Arm", short_name="A", color="#000000"),
         ],
@@ -224,6 +229,28 @@ def test_manual_start_applies_to_first_repeated_cycle():
     assert first.start == 3
     assert second.start >= first.end
     assert result.metrics.makespan == 7
+
+
+def test_repeated_scenario_requires_loop_start_and_end():
+    scenario = Scenario(
+        id="missing-loop",
+        name="missing-loop",
+        repeat_count=2,
+        lanes=[
+            Lane(id="arm", name="Arm", short_name="A", color="#000000"),
+        ],
+        tasks=[
+            Task(id="task", name="Task", lane="arm", duration=1, color="#111111"),
+        ],
+    )
+
+    with pytest.raises(ScheduleValidationError) as error:
+        solve_schedule(scenario, time_limit_seconds=1)
+
+    assert any(
+        item.detail == "请指定循环起始和终止动作"
+        for item in error.value.diagnostics
+    )
 
 
 def test_legacy_stop_after_is_merged_into_dependencies():
