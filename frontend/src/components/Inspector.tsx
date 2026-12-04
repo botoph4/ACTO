@@ -53,6 +53,13 @@ const COLORS = [
   "#0EA5C6",
 ];
 
+const CATEGORY_OPTIONS = [
+  "机器人运动",
+  "视觉识别",
+  "执行器运动",
+  "其他",
+] as const;
+
 function DependencyEditor({
   title,
   icon,
@@ -207,6 +214,12 @@ export default function Inspector({
   const motionDurationMode = isMotion
     ? (task.motion_duration_mode ?? "auto")
     : "manual";
+  const category = task.category.trim();
+  const isPresetCategory = CATEGORY_OPTIONS.includes(
+    category as (typeof CATEGORY_OPTIONS)[number],
+  );
+  const categorySelectValue =
+    isPresetCategory && category !== "其他" ? category : "其他";
 
   const updateDuration = (duration: number) => {
     onChange({
@@ -333,11 +346,33 @@ export default function Inspector({
             </div>
             <label>
               <span className="field-label">分类</span>
-              <input
-                className="text-input"
-                value={task.category}
-                onChange={(event) => onChange({ category: event.target.value })}
-              />
+              <select
+                className="select-input"
+                value={categorySelectValue}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  onChange({
+                    category: value === "其他" ? "" : value,
+                  });
+                }}
+              >
+                {CATEGORY_OPTIONS.map((option) => (
+                  <option value={option} key={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+              {categorySelectValue === "其他" && (
+                <input
+                  className="text-input"
+                  value={task.category}
+                  aria-label="自定义分类"
+                  placeholder="输入自定义分类"
+                  onChange={(event) =>
+                    onChange({ category: event.target.value })
+                  }
+                />
+              )}
             </label>
           </div>
         </section>
