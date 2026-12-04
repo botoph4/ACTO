@@ -36,10 +36,13 @@ MANUAL_OUTPUT_PATH = Path(
     os.environ.get("ACTO_MANUAL_OUTPUT", str(MANUAL_PATH))
 ).expanduser()
 TARGET_PAGE_INDEX = 9
+DOCUMENT_INFO_PAGE_INDEX = 1
 WORKSHEET_PAGE_INDEX = 5
 REPEAT_PAGE_INDEX = 8
+GANTT_PAGE_INDEX = 10
 FAQ_PAGE_INDEX = 12
-VERSION = "0.2.4"
+SUPPORT_PAGE_INDEX = 13
+VERSION = "0.3.0"
 
 NAVY = colors.HexColor("#0B1733")
 BLUE = colors.HexColor("#315EFB")
@@ -300,6 +303,147 @@ def single_page_document(output: Path, story: list, page_number: int) -> None:
         raise RuntimeError(f"第 {page_number} 页内容超出一页，请调整排版间距")
 
 
+def build_document_info_page(output: Path) -> None:
+    regular, bold = register_fonts()
+    styles = make_styles(regular, bold)
+    content_width = A4[0] - 128
+    entries = [
+        ("01", "系统概述", "理解 ACTO 解决的问题与核心概念"),
+        ("02", "登录与多账号", "访问服务器、账号创建与会话管理"),
+        ("03", "界面导览", "识别工作区的主要区域"),
+        ("04", "工作表管理", "新建、切换、复制与恢复"),
+        ("05", "动作与执行单元", "录入机器人动作和资源"),
+        ("06", "约束与依赖", "建立动作先后关系与并行规则"),
+        ("07", "重复次数与循环", "设置循环边界和批次折算"),
+        ("08", "运行排程与指标", "执行 CP-SAT 求解并解读结果"),
+        ("09", "甘特图与导出", "查看、拖拽并导出 PNG / SVG / PDF / CSV"),
+        ("10", "导入、导出与模板", "交换场景 JSON 和动作 CSV"),
+        ("11", "常见问题", "处理登录、保存和高重复次数问题"),
+        ("12", "支持与版权", "联系维护人员并查看使用边界"),
+    ]
+    number_style = ParagraphStyle(
+        "TocNumber",
+        fontName=bold,
+        fontSize=9,
+        leading=12,
+        textColor=BLUE,
+        alignment=TA_CENTER,
+    )
+    entry_style = ParagraphStyle(
+        "TocEntry",
+        fontName=regular,
+        fontSize=8.4,
+        leading=11.5,
+        textColor=MUTED,
+        wordWrap="CJK",
+    )
+    cell_width = content_width / 2 - 10
+
+    def toc_cell(number: str, title: str, description: str) -> Table:
+        table = Table(
+            [
+                [
+                    Paragraph(number, number_style),
+                    Paragraph(
+                        f"<b>{title}</b><br/>{description}",
+                        entry_style,
+                    ),
+                ]
+            ],
+            colWidths=[36, cell_width - 36],
+        )
+        table.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (0, 0), SOFT_BLUE),
+                    ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                    ("LEFTPADDING", (0, 0), (0, 0), 0),
+                    ("RIGHTPADDING", (0, 0), (0, 0), 0),
+                    ("TOPPADDING", (0, 0), (0, 0), 13),
+                    ("BOTTOMPADDING", (0, 0), (0, 0), 13),
+                    ("LEFTPADDING", (1, 0), (1, 0), 10),
+                    ("RIGHTPADDING", (1, 0), (1, 0), 3),
+                    ("TOPPADDING", (1, 0), (1, 0), 7),
+                    ("BOTTOMPADDING", (1, 0), (1, 0), 7),
+                ]
+            )
+        )
+        return table
+
+    rows = [
+        [
+            toc_cell(*entries[index]),
+            toc_cell(*entries[index + 1]),
+        ]
+        for index in range(0, len(entries), 2)
+    ]
+    toc = Table(rows, colWidths=[cell_width + 8, cell_width + 8])
+    toc.setStyle(
+        TableStyle(
+            [
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 8),
+                ("TOPPADDING", (0, 0), (-1, -1), 1),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+            ]
+        )
+    )
+    release_rows = [
+        ("甘特图编辑", "动作耗时即时预览；支持拖动 bar、依赖吸附点、Command/Ctrl 快捷依赖和黄色依赖线高亮。"),
+        ("循环与指标", "重复批次区域紧凑排布，平均 CT、最短 CT 和循环边界集中展示。"),
+        ("导出", "支持 PNG、SVG、PDF、Excel、CSV；Excel 新增平均 CT、循环次数、循环时间轴和可编辑分辨率。"),
+        ("发布", "版本升级至 0.3.0，并同步更新本使用说明书。"),
+    ]
+    release_table = Table(
+        [
+            [
+                Paragraph(
+                    f"<b>{label}</b>",
+                    styles["table"],
+                ),
+                Paragraph(description, styles["table"]),
+            ]
+            for label, description in release_rows
+        ],
+        colWidths=[content_width * 0.18, content_width * 0.82],
+    )
+    release_table.setStyle(
+        TableStyle(
+            [
+                ("ROWBACKGROUNDS", (0, 0), (-1, -1), [colors.white, SOFT_BLUE]),
+                ("GRID", (0, 0), (-1, -1), 0.45, LINE),
+                ("LEFTPADDING", (0, 0), (-1, -1), 9),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 9),
+                ("TOPPADDING", (0, 0), (-1, -1), 5),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ]
+        )
+    )
+    story = [
+        Paragraph("SECTION 00", styles["section"]),
+        Paragraph("文档信息", styles["title"]),
+        Paragraph(
+            "本说明书面向通过公司局域网访问 ACTO 的工程人员。建议先完成登录，"
+            "再按“工作表 - 动作 - 约束 - 排程 - 分析”的顺序使用。",
+            styles["lead"],
+        ),
+        callout(
+            "<b>阅读提示</b> ACTO 的核心数据保存在当前账号对应的浏览器工作表中。"
+            "刷新页面前系统会自动保存，但不同电脑之间不会自动同步。",
+            content_width,
+            styles["callout"],
+        ),
+        Spacer(1, 15),
+        toc,
+        Spacer(1, 18),
+        Paragraph("VERSION 0.3.0 · 更新摘要", styles["h2"]),
+        release_table,
+    ]
+    single_page_document(output, story, DOCUMENT_INFO_PAGE_INDEX + 1)
+
+
 def build_metrics_page(output: Path) -> None:
     regular, bold = register_fonts()
     styles = make_styles(regular, bold)
@@ -308,8 +452,8 @@ def build_metrics_page(output: Path) -> None:
         Paragraph("SECTION 08", styles["section"]),
         Paragraph("运行排程与指标", styles["title"]),
         Paragraph(
-            "完成动作和约束录入后，系统自动排程，也可以在顶部或甘特图工具栏点击"
-            "“重新优化”。当前版本优先扩大甘特图，以更紧凑的方式展示关键指标。",
+            "完成动作和约束录入后，在顶部或甘特图工具栏点击“重新优化”。"
+            "流程修改只更新本地图表，不会自动重新求解。",
             styles["lead"],
         ),
         callout(
@@ -346,7 +490,7 @@ def build_metrics_page(output: Path) -> None:
         ),
         Paragraph(
             "成功排程时当前版本不显示排程洞察与并行窗口明细。约束异常诊断不受影响，"
-            "仍会在指标区下方列出错误原因和关联动作，并在修复后自动重新排程。",
+            "仍会在指标区下方列出错误原因和关联动作；修复后点击“重新优化”更新结果。",
             styles["bullet"],
             bulletText="•",
         ),
@@ -514,6 +658,126 @@ def build_repeat_page(output: Path) -> None:
     single_page_document(output, story, REPEAT_PAGE_INDEX + 1)
 
 
+def build_gantt_page(output: Path) -> None:
+    regular, bold = register_fonts()
+    styles = make_styles(regular, bold)
+    content_width = A4[0] - 128
+    screenshot_width = 420
+    screenshot = Image(
+        str(ROOT / "docs" / "acto-gantt-export-menu.png"),
+        width=screenshot_width,
+        height=screenshot_width / (760 / 410),
+    )
+    compact_bullet = ParagraphStyle(
+        "GanttCompactBullet",
+        parent=styles["bullet"],
+        fontSize=8.3,
+        leading=12.8,
+        spaceAfter=2.5,
+    )
+    export_rows = [
+        ("格式", "适用场景"),
+        ("PNG", "高清位图，适合放入文档、聊天或演示材料。"),
+        ("SVG", "可缩放矢量图，适合继续排版和局部编辑。"),
+        ("PDF", "完整单页文档，按甘特图比例生成，适合打印和归档。"),
+        ("Excel", "XLSX 模板配色；显示平均 CT、循环次数和循环时间轴，分辨率可编辑并联动甘特图。"),
+        ("CSV", "按当前重复次数输出时间栅格，默认 0.5 秒并限制在 1,000 列内。"),
+    ]
+    data = []
+    for index, (label, description) in enumerate(export_rows):
+        style = styles["table_head"] if index == 0 else styles["table"]
+        data.append([Paragraph(label, style), Paragraph(description, style)])
+    export_table = Table(
+        data,
+        colWidths=[content_width * 0.16, content_width * 0.84],
+        repeatRows=1,
+    )
+    export_table.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, 0), NAVY),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, SOFT_BLUE]),
+                ("GRID", (0, 0), (-1, -1), 0.45, LINE),
+                ("LEFTPADDING", (0, 0), (-1, -1), 9),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 9),
+                ("TOPPADDING", (0, 0), (-1, -1), 3),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ]
+        )
+    )
+    story = [
+        Paragraph("SECTION 09", styles["section"]),
+        Paragraph("甘特图与导出", styles["title"]),
+        Paragraph(
+            "甘特图同时展示时间轴、执行单元泳道、动作色块、依赖线和关键路径。"
+            "工具栏的“导出”下拉菜单统一提供图表文件和动作表数据导出。",
+            styles["lead"],
+        ),
+        screenshot,
+        Paragraph(
+            "图 9-1 甘特图“导出”下拉菜单：PNG、SVG、PDF、Excel 和 CSV。",
+            styles["caption"],
+        ),
+        Spacer(1, 5),
+        Paragraph("导出格式", styles["h2"]),
+        export_table,
+        Spacer(1, 4),
+        Paragraph("操作步骤", styles["h2"]),
+        Paragraph(
+            "确认排程完成后，点击甘特图工具栏的“导出”，再选择需要的文件格式。",
+            compact_bullet,
+            bulletText="•",
+        ),
+        Paragraph(
+            "可从左侧动作序列拖动动作到甘特图指定执行单元和时间；甘特条也可直接拖动。"
+            "修改动作耗时时，甘特条长度和结束时间立即更新；流程修改后会出现"
+            "“待重新优化”，点击按钮后才重新求解。",
+            compact_bullet,
+            bulletText="•",
+        ),
+        Paragraph(
+            "悬停甘特条只显示该 bar 的两个吸附点；可点击右上/左下节点连线，"
+            "或选中 bar1 后按 Command/Ctrl 点击 bar2。选中依赖线仅显示端点"
+            "和中点并黄色高亮；Delete/Backspace 优先删依赖，否则删当前 bar。",
+            compact_bullet,
+            bulletText="•",
+        ),
+        Paragraph(
+            "PNG、SVG 和 PDF 会包含场景标题、平均 CT、最短 CT、执行单元、"
+            "循环实例、依赖线和动作名称；依赖线是否显示由工具栏开关决定。",
+            compact_bullet,
+            bulletText="•",
+        ),
+        Paragraph(
+            "所有动作条使用统一 52px 高度；窄条会自动换行并调整字号，"
+            "屏幕显示与导出文件保持一致。",
+            compact_bullet,
+            bulletText="•",
+        ),
+        Paragraph(
+            "Excel 导出采用模板青色表头、列宽和边框；时间甘特图不显示字符标记，"
+            "同一模块连续成块并按开始时间排序，保留原动作序号；每个模块使用固定"
+            "颜色。表头显示平均 CT 和循环次数，时间轴标记各轮开始时间；修改黄色"
+            "“分辨率”单元格后，时间轴和甘特图会自动重算。",
+            compact_bullet,
+            bulletText="•",
+        ),
+        Paragraph(
+            "CSV 导出设备节拍表列结构，并在右侧用时间格显示动作时段和前置等待。"
+            "长周期会自动增大时间间隔，确保兼容 Numbers 的 1,000 列限制。",
+            compact_bullet,
+            bulletText="•",
+        ),
+        Paragraph(
+            "导出成功后会显示提示，文件名自动附带导出时间，避免覆盖此前版本。",
+            compact_bullet,
+            bulletText="•",
+        ),
+    ]
+    single_page_document(output, story, GANTT_PAGE_INDEX + 1)
+
+
 def build_faq_page(output: Path) -> None:
     regular, bold = register_fonts()
     styles = make_styles(regular, bold)
@@ -529,7 +793,11 @@ def build_faq_page(output: Path) -> None:
             "重复次数很高时报错",
             "单次求解上限为 60 秒。若提示“求解超时”，先降低重复次数完成单循环分析。",
         ),
-        ("PNG 中没有依赖线", "确认甘特图工具栏的“依赖线”处于开启状态，再重新导出。"),
+        (
+            "导出文件中没有依赖线",
+            "确认甘特图工具栏的“依赖线”已开启，再选择 PNG、SVG 或 PDF 重新导出；"
+            "Excel 和 CSV 的时间栅格不包含图形依赖线。",
+        ),
     ]
     data = []
     for index, (question, answer) in enumerate(rows):
@@ -570,6 +838,91 @@ def build_faq_page(output: Path) -> None:
     single_page_document(output, story, FAQ_PAGE_INDEX + 1)
 
 
+def build_support_page(output: Path) -> None:
+    regular, bold = register_fonts()
+    styles = make_styles(regular, bold)
+    content_width = A4[0] - 128
+    rows = [
+        ("项目", "信息"),
+        ("系统名称", "ACTO Cycle Studio"),
+        ("文档版本", f"Version {VERSION}"),
+        ("部署地址", "http://10.8.1.106:18090"),
+        ("适用网络", "公司 Wi-Fi / 办公局域网"),
+        ("维护联系人", "xingchen.li@agile-robots.com"),
+        ("版权", "Copyright: Agile Robot ISA Control"),
+    ]
+    data = []
+    for index, (label, value) in enumerate(rows):
+        style = styles["table_head"] if index == 0 else styles["table"]
+        data.append([Paragraph(label, style), Paragraph(value, style)])
+    table = Table(
+        data,
+        colWidths=[content_width * 0.2, content_width * 0.8],
+        repeatRows=1,
+    )
+    table.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, 0), NAVY),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, SOFT_BLUE]),
+                ("GRID", (0, 0), (-1, -1), 0.45, LINE),
+                ("LEFTPADDING", (0, 0), (-1, -1), 9),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 9),
+                ("TOPPADDING", (0, 0), (-1, -1), 7),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ]
+        )
+    )
+    brand = Table(
+        [
+            [
+                Paragraph(
+                    "<b>ACTO</b><br/>Automation Cycle Time Optimizer",
+                    styles["body"],
+                )
+            ]
+        ],
+        colWidths=[content_width],
+    )
+    brand.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, -1), SOFT_BLUE),
+                ("BOX", (0, 0), (-1, -1), 0.6, LINE),
+                ("LEFTPADDING", (0, 0), (-1, -1), 16),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 16),
+                ("TOPPADDING", (0, 0), (-1, -1), 18),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 18),
+            ]
+        )
+    )
+    story = [
+        Paragraph("SECTION 12", styles["section"]),
+        Paragraph("支持与版权", styles["title"]),
+        Paragraph(
+            "ACTO Cycle Studio 由 Agile Robot ISA Control 内部使用。"
+            "建议通过正式渠道反馈问题并附上可复现场景。",
+            styles["lead"],
+        ),
+        Spacer(1, 14),
+        table,
+        Spacer(1, 18),
+        callout(
+            "<b>使用边界</b> 本软件输出用于节拍分析、方案比较和工程讨论，"
+            "不应直接替代机器人安全验证、碰撞检查、电气联锁或现场调试。"
+            "正式投产前必须由相关专业完成验证。",
+            content_width,
+            styles["callout"],
+            fill=SOFT_WARM,
+            accent=colors.HexColor("#D8A23D"),
+        ),
+        Spacer(1, 20),
+        brand,
+    ]
+    single_page_document(output, story, SUPPORT_PAGE_INDEX + 1)
+
+
 def merge_screenshot(
     page,
     image_path: Path,
@@ -597,6 +950,30 @@ def merge_screenshot(
     page.merge_page(PdfReader(packet).pages[0], over=True)
 
 
+def stamp_version_on_manual(writer: PdfWriter) -> None:
+    register_fonts()
+    width, height = A4
+    for page in writer.pages:
+        packet = BytesIO()
+        overlay = pdf_canvas.Canvas(packet, pagesize=A4)
+        overlay.setFillColor(colors.white)
+        overlay.rect(width - 300, height - 58, 250, 40, fill=1, stroke=0)
+        overlay.setStrokeColor(LINE)
+        overlay.setLineWidth(0.45)
+        overlay.line(64, height - 45, width - 64, height - 45)
+        overlay.setFont("ACTOManual", 7.3)
+        overlay.setFillColor(MUTED)
+        overlay.drawRightString(
+            width - 64,
+            height - 35,
+            f"使用说明 | Version {VERSION}",
+        )
+        overlay.showPage()
+        overlay.save()
+        packet.seek(0)
+        page.merge_page(PdfReader(packet).pages[0], over=True)
+
+
 def replace_manual_page(replacement: Path, output: Path) -> None:
     reader = PdfReader(str(MANUAL_SOURCE_PATH))
     if len(reader.pages) != 14:
@@ -604,10 +981,13 @@ def replace_manual_page(replacement: Path, output: Path) -> None:
 
     replacements = PdfReader(str(replacement))
     replacement_pages = {
-        WORKSHEET_PAGE_INDEX: replacements.pages[0],
-        REPEAT_PAGE_INDEX: replacements.pages[1],
-        TARGET_PAGE_INDEX: replacements.pages[2],
-        FAQ_PAGE_INDEX: replacements.pages[3],
+        DOCUMENT_INFO_PAGE_INDEX: replacements.pages[0],
+        WORKSHEET_PAGE_INDEX: replacements.pages[1],
+        REPEAT_PAGE_INDEX: replacements.pages[2],
+        TARGET_PAGE_INDEX: replacements.pages[3],
+        GANTT_PAGE_INDEX: replacements.pages[4],
+        FAQ_PAGE_INDEX: replacements.pages[5],
+        SUPPORT_PAGE_INDEX: replacements.pages[6],
     }
     screenshot_updates = {
         4: ("acto-preview.png", 51.02362, 423.5452, 493.2283, 251.817),
@@ -618,7 +998,6 @@ def replace_manual_page(replacement: Path, output: Path) -> None:
             493.2283,
             283.98,
         ),
-        10: ("acto-gantt-drag.png", 51.02362, 443.5452, 493.2283, 251.817),
         11: ("acto-import-dialog.png", 51.02362, 443.5452, 493.2283, 251.817),
     }
     writer = PdfWriter()
@@ -634,6 +1013,8 @@ def replace_manual_page(replacement: Path, output: Path) -> None:
                 height,
             )
         writer.add_page(replacement_pages.get(index, page))
+
+    stamp_version_on_manual(writer)
 
     timezone_china = timezone(timedelta(hours=8))
     modified = datetime.now(timezone_china)
@@ -661,21 +1042,30 @@ def main() -> None:
 
     with tempfile.TemporaryDirectory(prefix="acto-manual-") as temp_dir:
         temp_path = Path(temp_dir)
+        document_info_page = temp_path / "document-info-page.pdf"
         worksheet_page = temp_path / "worksheet-page.pdf"
         repeat_page = temp_path / "repeat-page.pdf"
         metrics_page = temp_path / "metrics-page.pdf"
+        gantt_page = temp_path / "gantt-page.pdf"
         faq_page = temp_path / "faq-page.pdf"
+        support_page = temp_path / "support-page.pdf"
         replacement = temp_path / "replacement-pages.pdf"
         merged = temp_path / "manual-updated.pdf"
+        build_document_info_page(document_info_page)
         build_worksheet_page(worksheet_page)
         build_repeat_page(repeat_page)
         build_metrics_page(metrics_page)
+        build_gantt_page(gantt_page)
         build_faq_page(faq_page)
+        build_support_page(support_page)
         replacement_writer = PdfWriter()
+        replacement_writer.add_page(PdfReader(str(document_info_page)).pages[0])
         replacement_writer.add_page(PdfReader(str(worksheet_page)).pages[0])
         replacement_writer.add_page(PdfReader(str(repeat_page)).pages[0])
         replacement_writer.add_page(PdfReader(str(metrics_page)).pages[0])
+        replacement_writer.add_page(PdfReader(str(gantt_page)).pages[0])
         replacement_writer.add_page(PdfReader(str(faq_page)).pages[0])
+        replacement_writer.add_page(PdfReader(str(support_page)).pages[0])
         with replacement.open("wb") as stream:
             replacement_writer.write(stream)
         replace_manual_page(replacement, merged)
@@ -704,6 +1094,29 @@ def main() -> None:
     if repeat_missing:
         raise RuntimeError(
             f"重复批次页缺少必要内容：{', '.join(repeat_missing)}"
+        )
+    gantt_text = updated.pages[GANTT_PAGE_INDEX].extract_text() or ""
+    gantt_required = ("PNG", "SVG", "PDF", "Excel", "CSV", "依赖线", "操作步骤")
+    gantt_missing = [
+        phrase for phrase in gantt_required if phrase not in gantt_text
+    ]
+    if gantt_missing:
+        raise RuntimeError(
+            f"甘特图导出页缺少必要内容：{', '.join(gantt_missing)}"
+        )
+    contents_text = updated.pages[1].extract_text() or ""
+    if "甘特图与导出" not in contents_text:
+        raise RuntimeError("目录页未同步“甘特图与导出”标题")
+    if f"VERSION {VERSION} · 更新摘要" not in contents_text:
+        raise RuntimeError("文档信息页缺少版本更新摘要")
+    versioned_pages = sum(
+        1
+        for page in updated.pages
+        if f"Version {VERSION}" in (page.extract_text() or "")
+    )
+    if versioned_pages != len(updated.pages):
+        raise RuntimeError(
+            f"说明书版本页脚未统一：{versioned_pages}/{len(updated.pages)} 页"
         )
     print(f"已更新说明书：{MANUAL_OUTPUT_PATH}")
 

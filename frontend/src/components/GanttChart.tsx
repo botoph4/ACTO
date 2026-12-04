@@ -1,7 +1,11 @@
 import {
   AlertCircle,
+  ChevronDown,
   Download,
   Expand,
+  FileCode2,
+  FileSpreadsheet,
+  FileText,
   GitBranch,
   ImageDown,
   LoaderCircle,
@@ -11,8 +15,9 @@ import {
   Plus,
   ScanLine,
   Sparkles,
+  Table2,
 } from "lucide-react";
-import { toPng } from "html-to-image";
+import { toCanvas } from "html-to-image";
 import {
   Fragment,
   useEffect,
@@ -22,45 +27,101 @@ import {
   type CSSProperties,
 } from "react";
 import type { Scenario, ScheduledTask, ScheduleResult, Task } from "../types";
-import { clamp, formatSeconds } from "../utils";
+import { clamp, formatSeconds, scenarioToGanttXlsx } from "../utils";
 
-const ROW_HEIGHT = 64;
+const BAR_HEIGHT = 52;
+const ROW_HEIGHT = BAR_HEIGHT + 24;
 const LABEL_WIDTH = 164;
 const HEADER_HEIGHT = 48;
 const EXPORT_HEADER_HEIGHT = 110;
 const MIN_BAR_WIDTH = 8;
-const BAR_VERTICAL_PADDING = 7;
+const BAR_GAP = 8;
+const DEPENDENCY_PORT_SIZE = 14;
 
-function estimateLineCount(
-  text: string,
-  availableWidth: number,
-  fontSize: number,
-): number {
-  const units = Array.from(text).reduce(
-    (total, character) =>
-      total + (/[\u2E80-\u9FFF\uF900-\uFAFF]/.test(character) ? 1 : 0.58),
-    0,
-  );
-  const width = units * fontSize;
-  return Math.max(1, Math.ceil(width / Math.max(6, availableWidth)));
+type GanttExportFormat = "png" | "svg" | "pdf";
+
+const EXPORT_FORMAT_LABELS: Record<GanttExportFormat, string> = {
+  png: "PNG",
+  svg: "SVG",
+  pdf: "PDF",
+};
+
+function downloadUrl(url: string, filename: string) {
+  const link = document.createElement("a");
+  link.download = filename;
+  link.href = url;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
 }
 
-function calculateBarHeight(
-  name: string,
-  width: number,
-  fontScale: number,
-): number {
-  const tiny = width < 30;
-  const fontSize = (tiny ? 6.5 : 8.6) * fontScale;
-  const horizontalPadding = tiny ? 4 : 14;
-  const lines = estimateLineCount(name, width - horizontalPadding, fontSize);
-  return Math.max(
-    44,
-    BAR_VERTICAL_PADDING +
-      11 +
-      lines * ((tiny ? 7.4 : 11.5) * fontScale) +
-      12,
+function escapeSvgText(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&apos;");
+}
+
+function measureSvgText(text: string, fontSize: number): number {
+  return Array.from(text).reduce(
+    (width, character) =>
+      width +
+      (/[\u2E80-\u9FFF\uF900-\uFAFF]/.test(character) ? 1 : 0.58) *
+        fontSize,
+    0,
   );
+}
+
+function fitSvgText(text: string, maxWidth: number, fontSize: number): string {
+  if (measureSvgText(text, fontSize) <= maxWidth) return text;
+  const characters = Array.from(text);
+  while (characters.length > 1) {
+    characters.pop();
+    const candidate = `${characters.join("")}…`;
+    if (measureSvgText(candidate, fontSize) <= maxWidth) return candidate;
+  }
+  return "…";
+}
+
+function wrapSvgText(
+  text: string,
+  maxWidth: number,
+  fontSize: number,
+  maxLines = Number.POSITIVE_INFINITY,
+): string[] {
+  const lines: string[] = [];
+  let current = "";
+  for (const character of Array.from(text)) {
+    if (character === "\n") {
+      lines.push(current);
+      current = "";
+      continue;
+    }
+    const candidate = `${current}${character}`;
+    if (current && measureSvgText(candidate, fontSize) > maxWidth) {
+      lines.push(current.trimEnd());
+      current = character.trimStart();
+    } else {
+      current = candidate;
+    }
+    if (lines.length >= maxLines) break;
+  }
+  if (current && lines.length < maxLines) lines.push(current.trimEnd());
+  if (!lines.length) lines.push("");
+  if (lines.length === maxLines) {
+    const consumed = lines.join("").length;
+    const remaining = Array.from(text).slice(consumed).join("").trim();
+    if (remaining) {
+      lines[lines.length - 1] = fitSvgText(
+        `${lines[lines.length - 1]}${remaining}`,
+        maxWidth,
+        fontSize,
+      );
+    }
+  }
+  return lines;
 }
 
 type DragMode = "move" | "resize-start" | "resize-end";
@@ -97,7 +158,26 @@ type ConnectorPath = {
   y2: number;
   bend: number;
   loop?: boolean;
+  sourceId?: string;
+  targetId?: string;
 };
+
+type DependencyRelation = {
+  sourceId: string;
+  targetId: string;
+};
+
+type SelectedDependency = DependencyRelation & {
+  pathKey: string;
+};
+
+function isEditableElement(element: Element | null): boolean {
+  return (
+    element instanceof HTMLElement &&
+    (element.isContentEditable ||
+      ["INPUT", "TEXTAREA", "SELECT"].includes(element.tagName))
+  );
+}
 
 function dependencyDelaySeconds(task: Task): number {
   if (
@@ -151,13 +231,13 @@ type Props = {
   selectedTaskId: string | null;
   taskCodes: Map<string, string>;
   isScheduling: boolean;
+  isScheduleDirty: boolean;
   hasErrors: boolean;
   errorCount: number;
   repeatCount: number;
   cycleTime: number | null;
   shortestCycleTime: number | null;
   ctStartTaskId: string | null;
-  fontScale: number;
   onSelect: (taskId: string) => void;
   onExportCsv: () => void;
   onRunOptimize: () => void;
@@ -166,6 +246,16 @@ type Props = {
     taskId: string,
     patch: { manual_start: number; duration: number },
   ) => void;
+  onMoveTaskToLane: (
+    taskId: string,
+    laneId: string,
+    start: number,
+  ) => void;
+  onUpdateDependency: (
+    previous: DependencyRelation | null,
+    next: DependencyRelation | null,
+  ) => void;
+  onDeleteTask: (taskId: string) => void;
   onClearManualMoves: () => void;
 };
 
@@ -175,26 +265,35 @@ export default function GanttChart({
   selectedTaskId,
   taskCodes,
   isScheduling,
+  isScheduleDirty,
   hasErrors,
   errorCount,
   repeatCount,
   cycleTime,
   shortestCycleTime,
   ctStartTaskId,
-  fontScale,
   onSelect,
   onExportCsv,
   onRunOptimize,
   onNotify,
   onTaskTimeChange,
+  onMoveTaskToLane,
+  onUpdateDependency,
+  onDeleteTask,
   onClearManualMoves,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const exportRef = useRef<HTMLDivElement>(null);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(42);
   const [viewportWidth, setViewportWidth] = useState(800);
   const [showDependencies, setShowDependencies] = useState(true);
-  const [isExportingImage, setIsExportingImage] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [dropLaneId, setDropLaneId] = useState<string | null>(null);
+  const [linkSourceId, setLinkSourceId] = useState<string | null>(null);
+  const [selectedDependency, setSelectedDependency] =
+    useState<SelectedDependency | null>(null);
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [timePreview, setTimePreview] = useState<TimePreview | null>(null);
   const dragStateRef = useRef<DragState | null>(null);
@@ -246,10 +345,7 @@ export default function GanttChart({
     [instances, ctStartTaskId],
   );
   const barLayouts = useMemo(() => {
-    const result = new Map<
-      string,
-      { width: number; height: number; nameLines: number }
-    >();
+    const result = new Map<string, { width: number }>();
     for (const item of instances) {
       const task = tasksMap.get(item.templateId);
       if (!task) continue;
@@ -259,15 +355,10 @@ export default function GanttChart({
           : null;
       const duration = preview?.duration ?? item.duration;
       const width = Math.max(MIN_BAR_WIDTH, duration * scale);
-      const height = calculateBarHeight(task.name, width, fontScale);
-      const nameLines = Math.max(
-        1,
-        Math.round((height - BAR_VERTICAL_PADDING - 25) / (11.5 * fontScale)),
-      );
-      result.set(item.instanceId, { width, height, nameLines });
+      result.set(item.instanceId, { width });
     }
     return result;
-  }, [instances, timePreview, scale, fontScale, tasksMap]);
+  }, [instances, timePreview, scale, tasksMap]);
 
   const laneLayouts = useMemo(() => {
     let top = 0;
@@ -275,17 +366,13 @@ export default function GanttChart({
       const laneInstances = instances.filter(
         (instance) => instance.lane === lane.id,
       );
-      const maxBarHeight = laneInstances.reduce(
-        (height, instance) =>
-          Math.max(
-            height,
-            barLayouts.get(instance.instanceId)?.height ?? 44,
-          ),
-        44,
-      );
-      const height = Math.max(ROW_HEIGHT, maxBarHeight + 20);
-      const layout = { lane, instances: laneInstances, top, height };
-      top += height;
+      const layout = {
+        lane,
+        instances: laneInstances,
+        top,
+        height: ROW_HEIGHT,
+      };
+      top += ROW_HEIGHT;
       return layout;
     });
   }, [scenario.lanes, instances, barLayouts]);
@@ -332,6 +419,72 @@ export default function GanttChart({
   }, []);
 
   useEffect(() => {
+    if (!exportMenuOpen) return;
+    const closeOnOutsidePress = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !exportMenuRef.current?.contains(event.target)
+      ) {
+        setExportMenuOpen(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setExportMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOnOutsidePress);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsidePress);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [exportMenuOpen]);
+
+  useEffect(() => {
+    if (!linkSourceId && !selectedDependency && !selectedTaskId) return;
+    const handleGanttShortcut = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setLinkSourceId(null);
+        setSelectedDependency(null);
+        return;
+      }
+      if (isEditableElement(event.target as Element | null)) return;
+      if (
+        (event.key === "Delete" ||
+          event.key === "Backspace" ||
+          event.key === "Del")
+      ) {
+        if (selectedDependency) {
+          event.preventDefault();
+          onUpdateDependency(selectedDependency, null);
+          setSelectedDependency(null);
+          setLinkSourceId(null);
+          return;
+        }
+        if (linkSourceId || !selectedTaskId) return;
+        event.preventDefault();
+        onDeleteTask(selectedTaskId);
+      }
+    };
+    document.addEventListener("keydown", handleGanttShortcut, true);
+    return () =>
+      document.removeEventListener("keydown", handleGanttShortcut, true);
+  }, [
+    linkSourceId,
+    onDeleteTask,
+    onUpdateDependency,
+    selectedDependency,
+    selectedTaskId,
+  ]);
+
+  useEffect(() => {
+    if (!selectedDependency) return;
+    const target = tasksMap.get(selectedDependency.targetId);
+    if (!target?.dependencies.includes(selectedDependency.sourceId)) {
+      setSelectedDependency(null);
+    }
+  }, [scenario.tasks, selectedDependency, tasksMap]);
+
+  useEffect(() => {
     if (!schedule || viewportWidth <= 0 || dragState) return;
     if (
       hasFitted.current &&
@@ -363,6 +516,62 @@ export default function GanttChart({
   const snapTime = (value: number) =>
     Math.round(clamp(value, 0, 600) * 10) / 10;
 
+  const selectDependency = (item: ConnectorPath) => {
+    const { sourceId, targetId } = item;
+    if (!sourceId || !targetId) return;
+    if (isEditableElement(document.activeElement)) {
+      (document.activeElement as HTMLElement).blur();
+    }
+    setLinkSourceId(null);
+    setSelectedDependency({
+      sourceId,
+      targetId,
+      pathKey: item.key,
+    });
+  };
+
+  const handleDependencyEndpoint = (
+    taskId: string,
+    side: "source" | "target",
+  ) => {
+    if (side === "source") {
+      if (selectedDependency) {
+        onUpdateDependency(selectedDependency, {
+          sourceId: taskId,
+          targetId: selectedDependency.targetId,
+        });
+        setSelectedDependency(null);
+        return;
+      }
+      setLinkSourceId((current) =>
+        current === taskId ? null : taskId,
+      );
+      return;
+    }
+
+    if (selectedDependency) {
+      onUpdateDependency(selectedDependency, {
+        sourceId: selectedDependency.sourceId,
+        targetId: taskId,
+      });
+      setSelectedDependency(null);
+      return;
+    }
+    if (!linkSourceId) {
+      onNotify("请先点击前置动作右侧的依赖节点", "info");
+      return;
+    }
+    if (linkSourceId === taskId) {
+      onNotify("动作不能依赖自身", "error");
+      return;
+    }
+    onUpdateDependency(null, {
+      sourceId: linkSourceId,
+      targetId: taskId,
+    });
+    setLinkSourceId(null);
+  };
+
   const setDrag = (next: DragState | null) => {
     dragStateRef.current = next;
     setDragState(next);
@@ -379,7 +588,7 @@ export default function GanttChart({
     mode: DragMode,
   ) => {
     const item = scheduledMap.get(taskId);
-    if (!item || isScheduling || repeatCount > 1) return;
+    if (!item || isScheduling) return;
     event.preventDefault();
     event.stopPropagation();
     onSelect(taskId);
@@ -511,6 +720,8 @@ export default function GanttChart({
                   x2,
                   y2,
                   bend,
+                  sourceId,
+                  targetId: target.id,
                 };
               });
             });
@@ -571,71 +782,532 @@ export default function GanttChart({
     "--minor-grid": `${scale}px`,
   } as CSSProperties;
 
-  const exportGanttPng = async () => {
+  const buildGanttSvg = (): string => {
+    const width = Math.ceil(LABEL_WIDTH + timelineWidth + 2);
+    const height = Math.ceil(
+      EXPORT_HEADER_HEIGHT + HEADER_HEIGHT + totalBodyHeight,
+    );
+    const bodyTop = EXPORT_HEADER_HEIGHT + HEADER_HEIGHT;
+    const fontFamily =
+      "Manrope, Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif";
+    const monoFamily =
+      "DM Mono, SFMono-Regular, Menlo, Consolas, monospace";
+    const escape = escapeSvgText;
+    const parts: string[] = [];
+    const push = (markup: string) => parts.push(markup);
+    const metricCount = repeatCount > 2 ? 2 : 1;
+    const metricGap = 8;
+    const metricWidth = Math.min(
+      180,
+      Math.max(
+        112,
+        (width - 300 - metricGap * (metricCount - 1)) / metricCount,
+      ),
+    );
+    const metricsStart =
+      width -
+      27 -
+      metricWidth * metricCount -
+      metricGap * (metricCount - 1);
+    const brandClipWidth = Math.max(20, metricsStart - 91);
+    const headerTitle = fitSvgText(
+      scenario.name || "未命名场景",
+      brandClipWidth,
+      23,
+    );
+    const headerSubtitle = fitSvgText(
+      `动作甘特图 · 重复 ${repeatCount} 次`,
+      brandClipWidth,
+      9,
+    );
+    const gridPatternWidth = Math.max(1, scale * tickStep);
+    const minorGridLines = Array.from(
+      { length: Math.max(0, tickStep - 1) },
+      (_, index) => {
+        const x = (index + 1) * scale;
+        return `M${x.toFixed(2)} 0V10`;
+      },
+    ).join(" ");
+
+    push(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img">`,
+    );
+    push(
+      `<title>${escape(scenario.name || "未命名场景")} · 动作甘特图</title>`,
+    );
+    push(
+      `<desc>包含执行单元、动作时间、循环边界、依赖线和关键排程指标的矢量甘特图。</desc>`,
+    );
+    push("<defs>");
+    push(
+      `<marker id="dependency-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L6,3 z" fill="#a8b1c2"/></marker>`,
+    );
+    push(
+      `<marker id="loop-arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0,0 L0,6 L6,3 z" fill="#7b61d9"/></marker>`,
+    );
+    push(
+      `<pattern id="gantt-grid" x="${LABEL_WIDTH}" y="0" width="${gridPatternWidth}" height="10" patternUnits="userSpaceOnUse"><path d="M0 0V10 ${minorGridLines}" fill="none" stroke="#e5e9ef" stroke-width="0.8"/></pattern>`,
+    );
+    push(
+      `<clipPath id="brand-clip"><rect x="79" y="0" width="${brandClipWidth.toFixed(2)}" height="${EXPORT_HEADER_HEIGHT}"/></clipPath>`,
+    );
+    push(
+      `<clipPath id="timeline-clip"><rect x="${LABEL_WIDTH}" y="${bodyTop}" width="${timelineWidth}" height="${totalBodyHeight}"/></clipPath>`,
+    );
+    push("</defs>");
+
+    push(
+      `<rect width="${width}" height="${height}" fill="#ffffff"/>`,
+    );
+    push(
+      `<rect width="${width}" height="${EXPORT_HEADER_HEIGHT}" fill="#f7f9fd"/>`,
+    );
+    push(
+      `<rect width="${width}" height="3" fill="#315efb"/>`,
+    );
+    push(
+      `<rect y="${EXPORT_HEADER_HEIGHT - 1}" width="${width}" height="1" fill="#dfe5ef"/>`,
+    );
+    push(
+      `<rect x="27" y="38" width="34" height="34" rx="9" fill="#0b1733"/>`,
+    );
+    push(
+      `<text x="44" y="61" text-anchor="middle" font-family="${fontFamily}" font-size="16" font-weight="700" fill="#ffffff">A</text>`,
+    );
+    push(`<g clip-path="url(#brand-clip)">`);
+    push(
+      `<text x="79" y="51" font-family="${monoFamily}" font-size="9" font-weight="600" letter-spacing="0.6" fill="#6d79df">ACTO · CYCLE STUDIO</text>`,
+    );
+    push(
+      `<text x="79" y="74" font-family="${fontFamily}" font-size="23" font-weight="700" fill="#0b1733">${escape(headerTitle)}</text>`,
+    );
+    push(
+      `<text x="79" y="93" font-family="${fontFamily}" font-size="9" fill="#778397">${escape(headerSubtitle)}</text>`,
+    );
+    push("</g>");
+
+    const metricItems = [
+      {
+        label: "平均 CT",
+        value: cycleTime,
+        fill: "#f1f5ff",
+        accent: "#315efb",
+      },
+      ...(repeatCount > 2
+        ? [
+            {
+              label: "最短 CT",
+              value: shortestCycleTime,
+              fill: "#eff9f5",
+              accent: "#1b9877",
+            },
+          ]
+        : []),
+    ];
+    for (const [index, metric] of metricItems.entries()) {
+      const x = metricsStart + index * (metricWidth + metricGap);
+      push(
+        `<g transform="translate(${x.toFixed(2)} 20)">`,
+      );
+      push(
+        `<rect width="${metricWidth.toFixed(2)}" height="64" rx="9" fill="${metric.fill}" stroke="#dfe5ef"/>`,
+      );
+      push(
+        `<path d="M0 9 A9 9 0 0 1 9 0 H3 V64 H0 Z" fill="${metric.accent}"/>`,
+      );
+      push(
+        `<text x="11" y="16" font-family="${fontFamily}" font-size="9" font-weight="600" fill="#778397">${metric.label}</text>`,
+      );
+      push(
+        `<text x="11" y="48" font-family="${fontFamily}" font-size="${metricWidth < 150 ? 21 : 25}" font-weight="700" fill="#0b1733">${metric.value == null ? "—" : metric.value.toFixed(1)}</text>`,
+      );
+      push(
+        `<text x="${metricWidth.toFixed(2)}" y="48" text-anchor="end" font-family="${fontFamily}" font-size="9" fill="#778397">s / 件</text>`,
+      );
+      push("</g>");
+    }
+
+    push(
+      `<rect y="${EXPORT_HEADER_HEIGHT}" width="${width}" height="${HEADER_HEIGHT}" fill="#fafbfc"/>`,
+    );
+    push(
+      `<rect x="${LABEL_WIDTH}" y="${EXPORT_HEADER_HEIGHT}" width="${timelineWidth}" height="${HEADER_HEIGHT}" fill="#fafbfc"/>`,
+    );
+    push(
+      `<line x1="0" y1="${bodyTop - 1}" x2="${width}" y2="${bodyTop - 1}" stroke="#e8ecf2"/>`,
+    );
+    push(
+      `<line x1="${LABEL_WIDTH}" y1="${EXPORT_HEADER_HEIGHT}" x2="${LABEL_WIDTH}" y2="${height}" stroke="#e6e9ef"/>`,
+    );
+    push(
+      `<text x="15" y="${EXPORT_HEADER_HEIGHT + 30}" font-family="${fontFamily}" font-size="8.5" font-weight="600" letter-spacing="0.45" fill="#8a94a6">执行单元</text>`,
+    );
+    for (const tick of ticks) {
+      const x = LABEL_WIDTH + tick * scale;
+      if (x > width) continue;
+      const overlapsCycleStart = ctCycleInstances.some(
+        (instance) => Math.abs(instance.start - tick) * scale < 44,
+      );
+      push(
+        `<line x1="${x}" y1="${EXPORT_HEADER_HEIGHT}" x2="${x}" y2="${bodyTop}" stroke="#e7eaf0"/>`,
+      );
+      if (!overlapsCycleStart) {
+        push(
+          `<text x="${x + 5}" y="${EXPORT_HEADER_HEIGHT + 20}" font-family="${monoFamily}" font-size="8" font-weight="500" fill="#939cab">${tick}s</text>`,
+        );
+      }
+    }
+    if (schedule) {
+      for (const [index, instance] of ctCycleInstances.entries()) {
+        const x = LABEL_WIDTH + instance.start * scale + 5;
+        push(
+          `<text x="${x}" y="${EXPORT_HEADER_HEIGHT + 11}" font-family="${monoFamily}" font-size="7" font-weight="600" fill="#7890c6">第 ${index + 1} 次</text>`,
+        );
+        push(
+          `<text x="${x}" y="${EXPORT_HEADER_HEIGHT + 22}" font-family="${monoFamily}" font-size="7" font-weight="500" fill="#8895aa">${formatSeconds(instance.start, 1)}</text>`,
+        );
+      }
+      const flagX = Math.max(
+        LABEL_WIDTH + 18,
+        Math.min(width - 18, LABEL_WIDTH + batchMakespan * scale),
+      );
+      push(
+        `<rect x="${(flagX - 17).toFixed(2)}" y="${EXPORT_HEADER_HEIGHT + 6}" width="34" height="12" rx="4" fill="#17233b"/>`,
+      );
+      push(
+        `<text x="${flagX.toFixed(2)}" y="${EXPORT_HEADER_HEIGHT + 14.5}" text-anchor="middle" font-family="${monoFamily}" font-size="7" font-weight="600" fill="#ffffff">总 CT</text>`,
+      );
+    }
+
+    push(
+      `<rect x="0" y="${bodyTop}" width="${width}" height="${totalBodyHeight}" fill="#ffffff"/>`,
+    );
+    for (const layout of laneLayouts) {
+      push(
+        `<rect x="${LABEL_WIDTH}" y="${bodyTop + layout.top}" width="${timelineWidth}" height="${layout.height}" fill="${escape(layout.lane.color)}" opacity="0.035"/>`,
+      );
+    }
+    push(`<g clip-path="url(#timeline-clip)">`);
+    push(
+      `<rect x="${LABEL_WIDTH}" y="${bodyTop}" width="${timelineWidth}" height="${totalBodyHeight}" fill="url(#gantt-grid)"/>`,
+    );
+    if (schedule) {
+      for (const instance of ctCycleInstances.slice(1)) {
+        const x = LABEL_WIDTH + instance.start * scale;
+        push(
+          `<line x1="${x}" y1="${bodyTop}" x2="${x}" y2="${bodyTop + totalBodyHeight}" stroke="#9aa6ba" stroke-width="1" stroke-dasharray="2 5" opacity="0.35"/>`,
+        );
+      }
+    }
+    push("</g>");
+
+    for (const layout of laneLayouts) {
+      const y = bodyTop + layout.top;
+      const centerY = y + layout.height / 2;
+      const laneTasks = scenario.tasks.filter(
+        (task) => task.lane === layout.lane.id,
+      );
+      const totalDuration =
+        laneTasks.reduce((sum, task) => sum + task.duration, 0) * repeatCount;
+      push(
+        `<rect x="0" y="${y}" width="${LABEL_WIDTH}" height="${layout.height}" fill="#fdfdfe"/>`,
+      );
+      push(
+        `<rect x="13" y="${(centerY - 13.5).toFixed(2)}" width="27" height="27" rx="8" fill="${escape(layout.lane.color)}" opacity="0.08"/>`,
+      );
+      push(
+        `<text x="26.5" y="${(centerY + 3.5).toFixed(2)}" text-anchor="middle" font-family="${monoFamily}" font-size="9" font-weight="700" fill="${escape(layout.lane.color)}">${escape(layout.lane.short_name)}</text>`,
+      );
+      push(
+        `<text x="49" y="${(centerY - 2).toFixed(2)}" font-family="${fontFamily}" font-size="9.5" font-weight="600" fill="#465268">${escape(layout.lane.name)}</text>`,
+      );
+      push(
+        `<text x="49" y="${(centerY + 10).toFixed(2)}" font-family="${fontFamily}" font-size="7.5" fill="#9ba4b3">${laneTasks.length} 个动作 ×${repeatCount} · ${totalDuration.toFixed(1)}s</text>`,
+      );
+      push(
+        `<line x1="0" y1="${y + layout.height}" x2="${width}" y2="${y + layout.height}" stroke="#eef1f5"/>`,
+      );
+    }
+
+    if (showDependencies && (dependencyPaths.length || loopPaths.length)) {
+      push(`<g transform="translate(${LABEL_WIDTH} ${bodyTop})" fill="none">`);
+      for (const connector of dependencyPaths) {
+        push(
+          `<path d="${connector.path}" stroke="#aab3c3" stroke-width="0.9" stroke-opacity="0.7" marker-end="url(#dependency-arrow)"/>`,
+        );
+      }
+      for (const connector of loopPaths) {
+        push(
+          `<path d="${connector.path}" stroke="#7b61d9" stroke-width="1.2" stroke-opacity="0.9" stroke-dasharray="4 3" marker-end="url(#loop-arrow)"/>`,
+        );
+      }
+      push("</g>");
+    }
+    if (schedule) {
+      const makespanX = LABEL_WIDTH + batchMakespan * scale;
+      push(
+        `<line x1="${makespanX}" y1="${bodyTop}" x2="${makespanX}" y2="${bodyTop + totalBodyHeight}" stroke="#27344d" stroke-width="1" stroke-dasharray="4 4" opacity="0.38"/>`,
+      );
+    }
+
+    let barIndex = 0;
+    for (const layout of laneLayouts) {
+      for (const item of layout.instances) {
+        const task = tasksMap.get(item.templateId);
+        if (!task) continue;
+        const barLayout = barLayouts.get(item.instanceId);
+        const barWidth = barLayout?.width ?? MIN_BAR_WIDTH;
+        const barHeight = BAR_HEIGHT;
+        const delaySeconds = dependencyDelaySeconds(task);
+        const delayWidth = delaySeconds * scale;
+        const visualLeft =
+          (item.start - delaySeconds) * scale + BAR_GAP / 2;
+        const actionWidth = Math.max(MIN_BAR_WIDTH, barWidth - BAR_GAP);
+        const barTop = Math.max(8, (layout.height - barHeight) / 2);
+        const x = LABEL_WIDTH + visualLeft;
+        const y = bodyTop + layout.top + barTop;
+        const tiny = barWidth < 30;
+        const compact = barWidth < 86;
+        const padding = tiny ? 2 : compact ? 4 : 7;
+        const fontSize = tiny ? 7.5 : compact ? 8.4 : 8.8;
+        const lineHeight = fontSize * 1.28;
+        const code = taskCodes.get(task.id) ?? "—";
+        const manual = task.manual_start != null;
+        const isLoopStart = task.id === loopStartTaskId;
+        const isLoopEnd = task.id === loopReleaseTaskId;
+        const radius = tiny ? 4 : compact ? 6 : 8;
+        const clipId = `bar-${barIndex}`;
+        const contentX = delayWidth + padding;
+        const availableWidth = Math.max(
+          1,
+          actionWidth - contentX - padding,
+        );
+        const maxNameLines = Math.max(
+          1,
+          Math.floor(
+            (barHeight - (compact ? 19 : 27)) / lineHeight,
+          ),
+        );
+        const nameLines = wrapSvgText(
+          task.name,
+          availableWidth,
+          fontSize,
+          maxNameLines,
+        );
+        const codeWidth = measureSvgText(
+          `${code}${item.repeatIndex > 0 ? `·${item.repeatIndex + 1}` : ""}`,
+          tiny ? 5.2 : compact ? 7 : 8,
+        );
+
+        push(
+          `<g transform="translate(${x.toFixed(2)} ${y.toFixed(2)})">`,
+        );
+        push(
+          `<clipPath id="${clipId}"><rect width="${(actionWidth + delayWidth).toFixed(2)}" height="${barHeight.toFixed(2)}" rx="${radius}"/></clipPath>`,
+        );
+        push(
+          `<rect width="${(actionWidth + delayWidth).toFixed(2)}" height="${barHeight.toFixed(2)}" rx="${radius}" fill="${escape(task.color)}"/>`,
+        );
+        push(`<g clip-path="url(#${clipId})">`);
+        if (delayWidth > 0) {
+          push(
+            `<rect width="${delayWidth.toFixed(2)}" height="${barHeight.toFixed(2)}" fill="#d8dde5"/>`,
+          );
+          push(
+            `<line x1="${delayWidth.toFixed(2)}" y1="0" x2="${delayWidth.toFixed(2)}" y2="${barHeight.toFixed(2)}" stroke="#5c6778" stroke-dasharray="3 3" opacity="0.55"/>`,
+          );
+          if (delayWidth >= 18) {
+            const delayLabel =
+              delayWidth >= 48
+                ? `等待 ${delaySeconds.toFixed(1)}s`
+                : `${delaySeconds.toFixed(1)}s`;
+            push(
+              `<text x="${(delayWidth / 2).toFixed(2)}" y="${(barHeight / 2 + 3).toFixed(2)}" text-anchor="middle" font-family="${fontFamily}" font-size="${delayWidth >= 48 ? 7.2 : 6.3}" font-weight="600" fill="#596273">${escape(delayLabel)}</text>`,
+            );
+          }
+        }
+        push(
+          `<text x="${contentX.toFixed(2)}" y="${(tiny ? 10 : 12).toFixed(2)}" font-family="${monoFamily}" font-size="${tiny ? 6.5 : compact ? 7.7 : 8.2}" font-weight="700" fill="#ffffff">${escape(code)}${item.repeatIndex > 0 ? `<tspan fill="#ffffff" opacity="0.72">·${item.repeatIndex + 1}</tspan>` : ""}</text>`,
+        );
+        if (!tiny && (isLoopStart || isLoopEnd)) {
+          const roleX = contentX + codeWidth + 3;
+          const roleText = isLoopStart ? "头" : "尾";
+          push(
+            `<rect x="${roleX.toFixed(2)}" y="5" width="12" height="11" rx="3" fill="${isLoopStart ? "#1a8e6c" : "#664dbe"}" opacity="0.8"/>`,
+          );
+          push(
+            `<text x="${(roleX + 6).toFixed(2)}" y="12.5" text-anchor="middle" font-family="${fontFamily}" font-size="6" font-weight="700" fill="#ffffff">${roleText}</text>`,
+          );
+        }
+        nameLines.forEach((line, index) => {
+          const nameY = (tiny ? 18 : 23) + index * lineHeight;
+          if (nameY > barHeight - 3) return;
+          push(
+            `<text x="${contentX.toFixed(2)}" y="${nameY.toFixed(2)}" font-family="${fontFamily}" font-size="${fontSize}" font-weight="600" fill="#ffffff">${escape(line)}</text>`,
+          );
+        });
+        if (!compact) {
+          push(
+            `<text x="${(actionWidth + delayWidth - 7).toFixed(2)}" y="${(barHeight - 5).toFixed(2)}" text-anchor="end" font-family="${monoFamily}" font-size="9.5" font-weight="700" fill="#ffffff">${item.duration.toFixed(1)}s</text>`,
+          );
+        }
+        if (item.critical) {
+          push(
+            `<rect x="${(delayWidth + 5).toFixed(2)}" y="${(barHeight - 4).toFixed(2)}" width="${Math.max(2, actionWidth - 10).toFixed(2)}" height="2" rx="1" fill="#fff6e1" opacity="0.86"/>`,
+          );
+        }
+        if (manual) {
+          push(
+            `<circle cx="${(barWidth - 6).toFixed(2)}" cy="6" r="2.5" fill="#ffd389"/>`,
+          );
+        }
+        push("</g>");
+        push(
+          `<rect x="0.5" y="0.5" width="${Math.max(0, actionWidth + delayWidth - 1).toFixed(2)}" height="${Math.max(0, barHeight - 1).toFixed(2)}" rx="${radius}" fill="none" stroke="#ffffff" stroke-opacity="0.18"/>`,
+        );
+        push("</g>");
+        barIndex += 1;
+      }
+    }
+
+    push("</svg>");
+    return parts.join("");
+  };
+
+  const exportGantt = async (format: GanttExportFormat) => {
     const node = exportRef.current;
-    if (!node || !schedule || isExportingImage) return;
-    setIsExportingImage(true);
+    setExportMenuOpen(false);
+    if (!node || !schedule || isExporting) return;
+    setIsExporting(true);
     node.classList.add("gantt-exporting");
     try {
       await document.fonts?.ready;
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
       const width = Math.ceil(node.scrollWidth);
       const height = Math.ceil(node.scrollHeight);
-      const pixelRatio = width > 6500 ? 1 : 2;
-      const dataUrl = await toPng(node, {
-        cacheBust: true,
-        skipFonts: true,
-        backgroundColor: "#ffffff",
-        pixelRatio,
-        width,
-        height,
-        filter: (element) =>
-          !(
-            element instanceof SVGElement &&
-            element.classList.contains("dependency-layer")
-          ),
-        style: {
-          width: `${width}px`,
-          height: `${height}px`,
-          overflow: "visible",
-        },
-      });
-      const image = new Image();
-      image.src = dataUrl;
-      await image.decode();
-      const canvas = document.createElement("canvas");
-      canvas.width = image.naturalWidth;
-      canvas.height = image.naturalHeight;
-      const context = canvas.getContext("2d");
-      context?.drawImage(image, 0, 0);
-      if (context) {
-        context.save();
-        context.lineCap = "round";
-        const outputScale = canvas.width / width;
-        const headerOffset = EXPORT_HEADER_HEIGHT * outputScale;
-        for (const connector of [...dependencyPaths, ...loopPaths]) {
-          if (connector) {
-            drawConnector(context, connector, outputScale, headerOffset);
-          }
-        }
-        context.restore();
-      }
       const timestamp = new Date()
         .toISOString()
         .slice(0, 19)
         .replaceAll(":", "-");
-      const link = document.createElement("a");
-      link.download = `ACTO-甘特图-${timestamp}.png`;
-      link.href = canvas.toDataURL("image/png");
-      link.click();
-      onNotify("甘特图 PNG 已导出", "success");
+      const baseFilename = `ACTO-甘特图-${timestamp}`;
+      const exportStyle = {
+        width: `${width}px`,
+        height: `${height}px`,
+        overflow: "visible",
+      };
+
+      if (format === "svg") {
+        const svg = buildGanttSvg();
+        const blobUrl = URL.createObjectURL(
+          new Blob([svg], { type: "image/svg+xml;charset=utf-8" }),
+        );
+        downloadUrl(blobUrl, `${baseFilename}.svg`);
+        window.setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+      } else {
+        const canvas = await toCanvas(node, {
+          cacheBust: true,
+          skipFonts: true,
+          backgroundColor: "#ffffff",
+          pixelRatio: width > 6500 ? 1 : 2,
+          width,
+          height,
+          filter: (element) =>
+            !(
+              element instanceof SVGElement &&
+              element.classList.contains("dependency-layer")
+            ),
+          style: exportStyle,
+        });
+        const context = canvas.getContext("2d");
+        if (context) {
+          context.save();
+          context.lineCap = "round";
+          const outputScale = canvas.width / width;
+          const headerOffset = EXPORT_HEADER_HEIGHT * outputScale;
+          for (const connector of [...dependencyPaths, ...loopPaths]) {
+            if (connector) {
+              drawConnector(context, connector, outputScale, headerOffset);
+            }
+          }
+          context.restore();
+        }
+
+        if (format === "png") {
+          downloadUrl(canvas.toDataURL("image/png"), `${baseFilename}.png`);
+        } else {
+          const { jsPDF } = await import("jspdf");
+          const pageScale = Math.min(
+            0.75,
+            14400 / Math.max(width, height),
+          );
+          const pageWidth = width * pageScale;
+          const pageHeight = height * pageScale;
+          const pdf = new jsPDF({
+            orientation: pageWidth >= pageHeight ? "landscape" : "portrait",
+            unit: "pt",
+            format: [pageWidth, pageHeight],
+            compress: true,
+          });
+          pdf.setProperties({
+            title: `${scenario.name || "未命名场景"} · 动作甘特图`,
+            subject: `ACTO 动作甘特图 · 重复 ${repeatCount} 次`,
+            creator: "ACTO Cycle Studio",
+          });
+          pdf.addImage(
+            canvas.toDataURL("image/png"),
+            "PNG",
+            0,
+            0,
+            pageWidth,
+            pageHeight,
+            undefined,
+            "FAST",
+          );
+          pdf.save(`${baseFilename}.pdf`);
+        }
+      }
+      onNotify(
+        `甘特图 ${EXPORT_FORMAT_LABELS[format]} 已导出`,
+        "success",
+      );
     } catch (error) {
       onNotify(
-        `PNG 导出失败：${error instanceof Error ? error.message : "未知错误"}`,
+        `${EXPORT_FORMAT_LABELS[format]} 导出失败：${error instanceof Error ? error.message : "未知错误"}`,
         "error",
       );
     } finally {
       node.classList.remove("gantt-exporting");
-      setIsExportingImage(false);
+      setIsExporting(false);
+    }
+  };
+
+  const exportGanttXlsx = async () => {
+    setExportMenuOpen(false);
+    if (isExporting) return;
+    setIsExporting(true);
+    try {
+      const blob = await scenarioToGanttXlsx(
+        scenario,
+        schedule,
+        repeatCount,
+      );
+      const url = URL.createObjectURL(blob);
+      const filename = (scenario.name || "未命名场景").replace(
+        /[\\/:*?"<>|]/g,
+        "-",
+      );
+      downloadUrl(url, `${filename}-设备节拍表.xlsx`);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      onNotify("设备节拍表 Excel 已导出", "success");
+    } catch (error) {
+      onNotify(
+        `Excel 导出失败：${error instanceof Error ? error.message : "未知错误"}`,
+        "error",
+      );
+    } finally {
+      setIsExporting(false);
     }
   };
 
@@ -655,6 +1327,11 @@ export default function GanttChart({
                   <LoaderCircle size={12} className="spin" />
                   求解中
                 </span>
+              ) : isScheduleDirty ? (
+                <span className="solve-status solve-status-dirty">
+                  <AlertCircle size={12} />
+                  待重新优化
+                </span>
               ) : hasErrors ? (
                 <span className="solve-status solve-status-error">
                   <AlertCircle size={12} />
@@ -670,6 +1347,12 @@ export default function GanttChart({
             <p>
               {dragState
                 ? "拖动调整开始时间；拖动两端调整动作时长"
+                : linkSourceId
+                ? `已选择前置动作 ${taskCodes.get(linkSourceId) ?? ""} · 点击目标动作左侧节点`
+                : selectedDependency
+                ? `已选依赖 ${taskCodes.get(selectedDependency.sourceId) ?? ""} → ${taskCodes.get(selectedDependency.targetId) ?? ""} · 点击新端点修改，Delete 删除`
+                : isScheduleDirty
+                ? "流程已修改 · 点击“重新优化”更新排程结果"
                 : hasErrors
                 ? "排程未更新 · 请根据上方异常信息修复当前工作表"
                 : schedule
@@ -705,28 +1388,107 @@ export default function GanttChart({
           >
             <Expand size={15} />
           </button>
-          <button
-            type="button"
-            className="icon-only-tool"
-            onClick={onExportCsv}
-            title="导出 CSV"
-          >
-            <Download size={15} />
-          </button>
-          <button
-            type="button"
-            className="toolbar-toggle png-export-button"
-            onClick={() => void exportGanttPng()}
-            disabled={!schedule || isExportingImage}
-            title="导出完整甘特图为 PNG"
-          >
-            {isExportingImage ? (
-              <LoaderCircle size={13} className="spin" />
-            ) : (
-              <ImageDown size={13} />
+          <div className="gantt-export-menu" ref={exportMenuRef}>
+            <button
+              type="button"
+              className={`toolbar-toggle gantt-export-trigger ${
+                exportMenuOpen ? "active" : ""
+              }`}
+              onClick={() => setExportMenuOpen((open) => !open)}
+              disabled={isExporting}
+              title="导出甘特图或动作表"
+              aria-haspopup="menu"
+              aria-expanded={exportMenuOpen}
+              aria-controls="gantt-export-options"
+            >
+              {isExporting ? (
+                <LoaderCircle size={13} className="spin" />
+              ) : (
+                <Download size={13} />
+              )}
+              {isExporting ? "导出中" : "导出"}
+              <ChevronDown
+                size={11}
+                className={`export-caret ${
+                  exportMenuOpen ? "open" : ""
+                }`}
+              />
+            </button>
+            {exportMenuOpen && !isExporting && (
+              <div
+                className="gantt-export-options"
+                id="gantt-export-options"
+                role="menu"
+                aria-label="甘特图导出选项"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => void exportGantt("png")}
+                  disabled={!schedule}
+                >
+                  <ImageDown size={15} />
+                  <span>
+                    <strong>PNG</strong>
+                    <small>高清位图，适合文档与聊天分享</small>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => void exportGantt("svg")}
+                  disabled={!schedule}
+                >
+                  <FileCode2 size={15} />
+                  <span>
+                    <strong>SVG</strong>
+                    <small>可缩放矢量，适合继续编辑</small>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => void exportGantt("pdf")}
+                  disabled={!schedule}
+                >
+                  <FileText size={15} />
+                  <span>
+                    <strong>PDF</strong>
+                    <small>完整单页，适合打印与归档</small>
+                  </span>
+                </button>
+                <div
+                  className="gantt-export-separator"
+                  role="separator"
+                />
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => void exportGanttXlsx()}
+                >
+                  <FileSpreadsheet size={15} />
+                  <span>
+                    <strong>Excel</strong>
+                    <small>模板配色，模块甘特按颜色显示</small>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setExportMenuOpen(false);
+                    onExportCsv();
+                  }}
+                >
+                  <Table2 size={15} />
+                  <span>
+                    <strong>CSV</strong>
+                    <small>纯数据格式，不包含单元格颜色</small>
+                  </span>
+                </button>
+              </div>
             )}
-            {isExportingImage ? "导出中" : "PNG"}
-          </button>
+          </div>
           {manualCount > 0 && (
             <button
               type="button"
@@ -846,7 +1608,11 @@ export default function GanttChart({
           </div>
 
           <div
-            className="gantt-body"
+            className={`gantt-body ${
+              linkSourceId
+                ? "dependency-edit-mode"
+                : ""
+            }`}
             style={{ height: totalBodyHeight }}
           >
             {showDependencies && (
@@ -855,7 +1621,7 @@ export default function GanttChart({
                 width={timelineWidth}
                 height={totalBodyHeight}
                 style={{ left: LABEL_WIDTH, overflow: "visible" }}
-                aria-hidden="true"
+                aria-label="依赖线"
               >
                 <defs>
                   <marker
@@ -879,20 +1645,97 @@ export default function GanttChart({
                     <path d="M0,0 L0,6 L6,3 z" fill="#7b61d9" />
                   </marker>
                 </defs>
-                {dependencyPaths.map(
-                  (item) =>
-                    item && (
+                {dependencyPaths.map((item) => {
+                  if (!item) return null;
+                  const active =
+                    selectedDependency?.pathKey === item.key;
+                  const midpointX = (item.x1 + item.x2) / 2;
+                  const midpointY = (item.y1 + item.y2) / 2;
+                  return (
+                    <g className="dependency-item" key={item.key}>
+                      {active && (
+                        <path
+                          d={item.path}
+                          className="dependency-link-highlight"
+                          fill="none"
+                          strokeLinecap="round"
+                          aria-hidden="true"
+                        />
+                      )}
                       <path
-                        key={item.key}
                         d={item.path}
+                        className={`dependency-link ${
+                          active ? "active" : ""
+                        }`}
                         fill="none"
-                        stroke="#aab3c3"
-                        strokeWidth="0.9"
-                        strokeOpacity="0.7"
+                        stroke={active ? "#315efb" : "#aab3c3"}
+                        strokeWidth={active ? 1.8 : 0.9}
+                        strokeOpacity={active ? 1 : 0.7}
                         markerEnd="url(#dependency-arrow)"
                       />
-                    ),
-                )}
+                      <path
+                        d={item.path}
+                        className="dependency-hit-path"
+                        fill="none"
+                        stroke="transparent"
+                        strokeWidth="12"
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`选择依赖 ${taskCodes.get(item.sourceId ?? "") ?? ""} 到 ${taskCodes.get(item.targetId ?? "") ?? ""}`}
+                        onClick={(event) => {
+                          selectDependency(item);
+                          event.currentTarget.focus();
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            selectDependency(item);
+                          }
+                        }}
+                      />
+                      {active && (
+                        <>
+                          <circle
+                            cx={item.x1}
+                            cy={item.y1}
+                            r={4.5}
+                            className="dependency-endpoint source active"
+                            aria-hidden="true"
+                          />
+                          <circle
+                            cx={item.x2}
+                            cy={item.y2}
+                            r={4.5}
+                            className="dependency-endpoint target active"
+                            aria-hidden="true"
+                          />
+                        </>
+                      )}
+                      <circle
+                        cx={midpointX}
+                        cy={midpointY}
+                        r={4}
+                        className={`dependency-select-node ${
+                          active ? "active" : ""
+                        }`}
+                        data-source-id={item.sourceId}
+                        data-target-id={item.targetId}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`修改依赖 ${taskCodes.get(item.sourceId ?? "") ?? ""} 到 ${taskCodes.get(item.targetId ?? "") ?? ""}`}
+                        onClick={() => selectDependency(item)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            selectDependency(item);
+                          }
+                        }}
+                      >
+                        <title>点击修改这条依赖关系</title>
+                      </circle>
+                    </g>
+                  );
+                })}
                 {loopPaths.map(
                   (item) =>
                     item && (
@@ -967,7 +1810,9 @@ export default function GanttChart({
                     </span>
                   </div>
                   <div
-                    className="gantt-track"
+                    className={`gantt-track ${
+                      dropLaneId === lane.id ? "drop-target" : ""
+                    }`}
                     style={
                       {
                         width: timelineWidth,
@@ -976,6 +1821,56 @@ export default function GanttChart({
                         ...gridStyle,
                       } as CSSProperties
                     }
+                    onDragEnter={(event) => {
+                      if (
+                        event.dataTransfer.types.includes(
+                          "application/x-acto-task",
+                        )
+                      ) {
+                        event.preventDefault();
+                        setDropLaneId(lane.id);
+                      }
+                    }}
+                    onDragOver={(event) => {
+                      if (
+                        event.dataTransfer.types.includes(
+                          "application/x-acto-task",
+                        )
+                      ) {
+                        event.preventDefault();
+                        event.dataTransfer.dropEffect = "move";
+                        if (dropLaneId !== lane.id) setDropLaneId(lane.id);
+                      }
+                    }}
+                    onDragLeave={(event) => {
+                      if (
+                        !(
+                          event.relatedTarget instanceof Node &&
+                          event.currentTarget.contains(event.relatedTarget)
+                        )
+                      ) {
+                        setDropLaneId(null);
+                      }
+                    }}
+                    onDrop={(event) => {
+                      const taskId =
+                        event.dataTransfer.getData("application/x-acto-task") ||
+                        event.dataTransfer.getData("text/plain");
+                      setDropLaneId(null);
+                      if (
+                        !taskId ||
+                        !tasksMap.has(taskId) ||
+                        isScheduling
+                      ) {
+                        return;
+                      }
+                      event.preventDefault();
+                      const track = event.currentTarget.getBoundingClientRect();
+                      const start = snapTime(
+                        (event.clientX - track.left) / scale,
+                      );
+                      onMoveTaskToLane(taskId, lane.id, start);
+                    }}
                   >
                     {laneInstances.map((item) => {
                       const task = tasksMap.get(item.templateId);
@@ -994,9 +1889,11 @@ export default function GanttChart({
                       const delaySeconds = dependencyDelaySeconds(task);
                       const delayWidth = delaySeconds * scale;
                       const visualLeft =
-                        (displayStart - delaySeconds) * scale;
-                      const visualWidth = width + delayWidth;
-                      const barHeight = barLayout?.height ?? 44;
+                        (displayStart - delaySeconds) * scale + BAR_GAP / 2;
+                      const visualWidth =
+                        Math.max(MIN_BAR_WIDTH, width - BAR_GAP) +
+                        delayWidth;
+                      const barHeight = BAR_HEIGHT;
                       const barTop = Math.max(
                         8,
                         (height - barHeight) / 2,
@@ -1013,8 +1910,12 @@ export default function GanttChart({
                         task.manual_start != null || preview != null;
                       const isLoopStart = task.id === loopStartTaskId;
                       const isLoopEnd = task.id === loopReleaseTaskId;
-                      const draggable =
-                        repeatCount === 1 && item.repeatIndex === 0;
+                      const draggable = item.repeatIndex === 0;
+                      const showDependencyPorts =
+                        showDependencies && item.repeatIndex === 0;
+                      const sourcePortActive =
+                        linkSourceId === task.id;
+                      const targetPortReady = Boolean(linkSourceId);
                       return (
                         <Fragment key={item.instanceId}>
                           {preview && dragState && (
@@ -1060,11 +1961,39 @@ export default function GanttChart({
                               background: task.color,
                               "--bar-color": task.color,
                             } as CSSProperties}
-                            onClick={() => onSelect(task.id)}
+                            onClick={(event) => {
+                              if (
+                                (event.metaKey || event.ctrlKey) &&
+                                selectedTaskId &&
+                                selectedTaskId !== task.id
+                              ) {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                setLinkSourceId(null);
+                                setSelectedDependency(null);
+                                onUpdateDependency(null, {
+                                  sourceId: selectedTaskId,
+                                  targetId: task.id,
+                                });
+                                onSelect(task.id);
+                                return;
+                              }
+                              setLinkSourceId(null);
+                              setSelectedDependency(null);
+                              onSelect(task.id);
+                            }}
                             onPointerDown={
                               draggable
-                                ? (event) =>
-                                    beginDrag(event, task.id, "move")
+                                ? (event) => {
+                                    if (
+                                      event.metaKey ||
+                                      event.ctrlKey
+                                    ) {
+                                      event.stopPropagation();
+                                      return;
+                                    }
+                                    beginDrag(event, task.id, "move");
+                                  }
                                 : undefined
                             }
                             onPointerMove={draggable ? moveDrag : undefined}
@@ -1078,7 +2007,7 @@ export default function GanttChart({
                                 ? () => finishDrag(false)
                                 : undefined
                             }
-                            title={`${code} · ${task.name}${isLoopStart ? " · 循环开始" : ""}${isLoopEnd ? " · 循环结束/回跳" : ""}\n第 ${item.repeatIndex + 1} 次 · ${displayStart.toFixed(2)}s → ${displayEnd.toFixed(2)}s · ${displayDuration.toFixed(1)}s${delaySeconds > 0 ? ` · 前置等待 ${delaySeconds.toFixed(1)}s` : ""}${manual ? " · 手动调整" : ""}${draggable ? "\n拖动移动，拖动边缘调整时长" : "\n重复实例由模板和重复次数生成"}`}
+                            title={`${code} · ${task.name}${isLoopStart ? " · 循环开始" : ""}${isLoopEnd ? " · 循环结束/回跳" : ""}\n第 ${item.repeatIndex + 1} 次 · ${displayStart.toFixed(2)}s → ${displayEnd.toFixed(2)}s · ${displayDuration.toFixed(1)}s${delaySeconds > 0 ? ` · 前置等待 ${delaySeconds.toFixed(1)}s` : ""}${manual ? " · 手动调整" : ""}${draggable ? "\n拖动第一个循环实例移动或调整时长" : "\n重复实例由模板和重复次数生成"}`}
                           >
                             {delayWidth > 0 && (
                               <>
@@ -1166,6 +2095,82 @@ export default function GanttChart({
                               </>
                             )}
                           </button>
+                          {showDependencyPorts && (
+                            <>
+                              <span
+                                role="button"
+                                tabIndex={0}
+                                className={`dependency-port source ${
+                                  sourcePortActive ? "active" : ""
+                                }`}
+                                data-task-id={task.id}
+                                data-port-side="source"
+                                style={{
+                                  left:
+                                    visualLeft +
+                                    visualWidth -
+                                    DEPENDENCY_PORT_SIZE / 2,
+                                  top:
+                                    barTop -
+                                    DEPENDENCY_PORT_SIZE / 2,
+                                }}
+                                title="点击后选择目标动作，建立出向依赖"
+                                aria-label={`${code} ${task.name} 作为前置动作`}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  handleDependencyEndpoint(task.id, "source");
+                                }}
+                                onKeyDown={(event) => {
+                                  if (
+                                    event.key === "Enter" ||
+                                    event.key === " "
+                                  ) {
+                                    event.preventDefault();
+                                    handleDependencyEndpoint(
+                                      task.id,
+                                      "source",
+                                    );
+                                  }
+                                }}
+                              />
+                              <span
+                                role="button"
+                                tabIndex={0}
+                                className={`dependency-port target ${
+                                  targetPortReady ? "ready" : ""
+                                }`}
+                                data-task-id={task.id}
+                                data-port-side="target"
+                                style={{
+                                  left:
+                                    visualLeft -
+                                    DEPENDENCY_PORT_SIZE / 2,
+                                  top:
+                                    barTop +
+                                    barHeight -
+                                    DEPENDENCY_PORT_SIZE / 2,
+                                }}
+                                title="点击作为依赖目标；或先点击前置动作右侧节点再点此"
+                                aria-label={`${code} ${task.name} 作为依赖目标`}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  handleDependencyEndpoint(task.id, "target");
+                                }}
+                                onKeyDown={(event) => {
+                                  if (
+                                    event.key === "Enter" ||
+                                    event.key === " "
+                                  ) {
+                                    event.preventDefault();
+                                    handleDependencyEndpoint(
+                                      task.id,
+                                      "target",
+                                    );
+                                  }
+                                }}
+                              />
+                            </>
+                          )}
                         </Fragment>
                       );
                     })}
@@ -1196,9 +2201,13 @@ export default function GanttChart({
         </div>
         <div className="gantt-hint">
           <MoveHorizontal size={13} />
-          {repeatCount > 1
-            ? "循环模式：修改循环边界或重复次数后自动重新排程"
-            : "拖动色块调整开始时间；拖动左右边缘调整时长"}
+          {linkSourceId
+            ? "点击目标动作左侧节点建立依赖，按 Esc 取消"
+            : selectedDependency
+            ? "点击新端点修改依赖；按 Delete 删除，按 Esc 取消"
+            : repeatCount > 1
+            ? "循环模式：拖动第一个循环实例调整，点击“重新优化”更新排程"
+            : "拖动色块调整开始时间；按住 ⌘/Ctrl 点击另一条 bar 建立依赖"}
         </div>
       </footer>
     </section>

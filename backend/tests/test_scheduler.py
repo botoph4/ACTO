@@ -194,6 +194,38 @@ def test_loop_start_waits_for_configured_release_task():
     assert result.metrics.makespan == 9
 
 
+def test_manual_start_applies_to_first_repeated_cycle():
+    scenario = Scenario(
+        id="manual-repeat",
+        name="manual-repeat",
+        repeat_count=2,
+        lanes=[
+            Lane(id="arm", name="Arm", short_name="A", color="#000000"),
+        ],
+        tasks=[
+            Task(
+                id="task",
+                name="Task",
+                lane="arm",
+                duration=2,
+                color="#111111",
+                manual_start=3,
+            ),
+        ],
+    )
+
+    result = solve_schedule(scenario, time_limit_seconds=1)
+    instances = [
+        item for item in result.scheduled_tasks if item.template_id == "task"
+    ]
+    first = next(item for item in instances if item.iteration == 1)
+    second = next(item for item in instances if item.iteration == 2)
+
+    assert first.start == 3
+    assert second.start >= first.end
+    assert result.metrics.makespan == 7
+
+
 def test_legacy_stop_after_is_merged_into_dependencies():
     task = Task(
         id="merged",

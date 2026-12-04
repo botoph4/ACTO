@@ -53,6 +53,7 @@ import type {
   Lane,
   Scenario,
   ScheduleResult,
+  ScheduledTask,
   Task,
   Worksheet,
 } from "./types";
@@ -64,6 +65,7 @@ import {
   mergeLegacyDependencies,
   scenarioFromCsv,
   scenarioToCsv,
+  scenarioToGanttCsv,
   taskCode,
   uid,
 } from "./utils";
@@ -71,7 +73,7 @@ import {
 const STORAGE_KEY = "acto-workspaces-v3";
 const LEGACY_STORAGE_KEY = "m1-cycle-studio-scenario-v2";
 const UI_SCALE_KEY = "acto-ui-scale";
-const APP_VERSION = "0.2.4";
+const APP_VERSION = "0.3.0";
 const SHOW_SCHEDULING_INSIGHT = false;
 
 const UI_SCALE_OPTIONS = [
@@ -133,6 +135,72 @@ function toSchedulingScenario(scenario: Scenario): Scenario {
   };
 }
 
+function previewRepeatCount(
+  schedule: ScheduleResult,
+  scenario: Scenario,
+  targetCount: number,
+): ScheduleResult {
+  const sourceRepeatCount = Math.max(
+    1,
+    schedule.repeat_count ??
+      Math.max(
+        1,
+        ...schedule.scheduled_tasks.map((task) => task.iteration ?? 1),
+      ),
+  );
+  const cyclePeriod =
+    schedule.metrics.makespan > 0
+      ? schedule.metrics.makespan / sourceRepeatCount
+      : Math.max(
+          0.1,
+          ...scenario.tasks.map((task) => task.duration),
+        );
+  const byTemplateIteration = new Map<string, ScheduledTask>();
+  for (const item of schedule.scheduled_tasks) {
+    byTemplateIteration.set(
+      `${item.template_id ?? item.id}__${item.iteration ?? 1}`,
+      item,
+    );
+  }
+
+  const instances: ScheduledTask[] = [];
+  for (let iteration = 1; iteration <= targetCount; iteration += 1) {
+    for (const task of scenario.tasks) {
+      const base = byTemplateIteration.get(`${task.id}__1`);
+      if (!base) continue;
+      const existing = byTemplateIteration.get(`${task.id}__${iteration}`);
+      const start =
+        existing?.start ?? base.start + (iteration - 1) * cyclePeriod;
+      const duration = existing?.duration ?? base.duration;
+      instances.push({
+        ...(existing ?? base),
+        id: existing?.id ?? `${task.id}__preview_${iteration}`,
+        start,
+        end: start + duration,
+        duration,
+        lane: existing?.lane ?? task.lane,
+        template_id: task.id,
+        iteration,
+      });
+    }
+  }
+  instances.sort(
+    (left, right) =>
+      left.start - right.start ||
+      left.lane.localeCompare(right.lane) ||
+      left.end - right.end,
+  );
+  return {
+    ...schedule,
+    repeat_count: targetCount,
+    scheduled_tasks: instances,
+    metrics: {
+      ...schedule.metrics,
+      makespan: Math.max(0, ...instances.map((task) => task.end)),
+    },
+  };
+}
+
 function makeWorksheet(name: string, scenario: Scenario): Worksheet {
   return {
     id: uid("sheet"),
@@ -146,6 +214,25 @@ function safeFilename(value: string): string {
   return value.replace(/[\\/:*?"<>|]/g, "-");
 }
 
+function wouldCreateDependencyCycle(
+  tasks: Task[],
+  sourceId: string,
+  targetId: string,
+): boolean {
+  const tasksById = new Map(tasks.map((task) => [task.id, task]));
+  const pending = [sourceId];
+  const visited = new Set<string>();
+  while (pending.length) {
+    const current = pending.pop();
+    if (!current || visited.has(current)) continue;
+    visited.add(current);
+    if (current === targetId) return true;
+    const task = tasksById.get(current);
+    if (task) pending.push(...task.dependencies);
+  }
+  return false;
+}
+
 export default function App() {
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [isAuthChecking, setIsAuthChecking] = useState(true);
@@ -153,6 +240,7 @@ export default function App() {
   const [worksheets, setWorksheets] = useState<Worksheet[]>([]);
   const [activeWorksheetId, setActiveWorksheetId] = useState<string | null>(null);
   const [schedule, setSchedule] = useState<ScheduleResult | null>(null);
+  const [appliedScheduleKey, setAppliedScheduleKey] = useState("");
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [isScheduling, setIsScheduling] = useState(false);
@@ -195,6 +283,7 @@ export default function App() {
   const baselineCaptured = useRef(false);
   const demoRef = useRef<Scenario | null>(null);
   const lastScheduledKey = useRef("");
+  const initiallyScheduledWorksheet = useRef<string | null>(null);
 
   const activeWorksheet =
     worksheets.find((worksheet) => worksheet.id === activeWorksheetId) ?? null;
@@ -209,6 +298,14 @@ export default function App() {
       scenario?.tasks,
     ],
   );
+  const schedulingKey = useMemo(
+    () => (schedulingScenario ? JSON.stringify(schedulingScenario) : ""),
+    [schedulingScenario],
+  );
+  const isScheduleDirty =
+    schedule != null &&
+    appliedScheduleKey !== "" &&
+    schedulingKey !== appliedScheduleKey;
 
   const showToast = useCallback(
     (message: string, tone: ToastState["tone"] = "success") => {
@@ -423,6 +520,8 @@ export default function App() {
         nextActive.scenario.tasks[0]?.id ?? null,
       );
       lastScheduledKey.current = "";
+      initiallyScheduledWorksheet.current = null;
+      setAppliedScheduleKey("");
       baselineCaptured.current = false;
       setBaselineMakespan(null);
     } catch (error) {
@@ -495,6 +594,7 @@ export default function App() {
         const result = await requestSchedule(target, options.signal);
         if (options.signal?.aborted) return null;
         setSchedule(result);
+        setAppliedScheduleKey(targetKey);
         setScheduleDiagnostics(result.diagnostics);
         lastScheduledKey.current = targetKey;
         if (!baselineCaptured.current) {
@@ -541,18 +641,6 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (!schedulingScenario) return;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      void runSchedule(schedulingScenario, { signal: controller.signal });
-    }, 260);
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [schedulingScenario, runSchedule]);
-
-  useEffect(() => {
     if (!authUser || !worksheets.length || !activeWorksheetId) return;
     const payload: SavedWorkspaces = {
       version: 3,
@@ -567,6 +655,7 @@ export default function App() {
 
   useEffect(() => {
     setSchedule(null);
+    setAppliedScheduleKey("");
     setScheduleDiagnostics([]);
     setSearch("");
     baselineCaptured.current = false;
@@ -574,22 +663,173 @@ export default function App() {
     lastScheduledKey.current = "";
   }, [activeWorksheetId]);
 
+  useEffect(() => {
+    if (!activeWorksheetId || !schedulingScenario) return;
+    if (initiallyScheduledWorksheet.current === activeWorksheetId) return;
+    initiallyScheduledWorksheet.current = activeWorksheetId;
+    void runSchedule(schedulingScenario);
+  }, [activeWorksheetId, schedulingScenario, runSchedule]);
+
   const updateTask = (taskId: string, patch: Partial<Task>) => {
     updateScenario((current) => ({
       ...current,
-    tasks: current.tasks.map((task) => {
-      if (task.id !== taskId) return task;
-      const nextTask = { ...task, ...patch };
-      if (
-        "duration" in patch &&
-        nextTask.motion_type === "motion" &&
-        patch.motion_duration_mode === undefined
-      ) {
-        nextTask.motion_duration_mode = "manual";
-      }
-      return nextTask;
-    }),
+      tasks: current.tasks.map((task) => {
+        if (task.id !== taskId) return task;
+        const nextTask = { ...task, ...patch };
+        if (
+          "duration" in patch &&
+          nextTask.motion_type === "motion" &&
+          patch.motion_duration_mode === undefined
+        ) {
+          nextTask.motion_duration_mode = "manual";
+        }
+        return nextTask;
+      }),
     }));
+  };
+
+  const updateScheduledTaskLocally = (
+    taskId: string,
+    patch: { start?: number; duration?: number; lane?: string },
+  ) => {
+    setSchedule((current) => {
+      if (!current) return current;
+      const matching = current.scheduled_tasks.filter(
+        (task) => (task.template_id ?? task.id) === taskId,
+      );
+      if (!matching.length) return current;
+      const first =
+        matching.find((task) => (task.iteration ?? 1) === 1) ??
+        matching[0];
+      const delta =
+        patch.start == null ? 0 : patch.start - first.start;
+      const duration = patch.duration ?? first.duration;
+      const nextTasks = current.scheduled_tasks.map((task) => {
+        if ((task.template_id ?? task.id) !== taskId) return task;
+        const start = Math.max(0, task.start + delta);
+        return {
+          ...task,
+          lane: patch.lane ?? task.lane,
+          start,
+          duration,
+          end: start + duration,
+        };
+      });
+      return {
+        ...current,
+        scheduled_tasks: nextTasks,
+        metrics: {
+          ...current.metrics,
+          makespan: Math.max(0, ...nextTasks.map((task) => task.end)),
+        },
+      };
+    });
+  };
+
+  const handleTaskTimeChange = (
+    taskId: string,
+    patch: { manual_start: number; duration: number },
+  ) => {
+    updateTask(taskId, patch);
+    updateScheduledTaskLocally(taskId, {
+      start: patch.manual_start,
+      duration: patch.duration,
+    });
+  };
+
+  const moveTaskToGantt = (
+    taskId: string,
+    laneId: string,
+    start: number,
+  ) => {
+    const task = scenario?.tasks.find((item) => item.id === taskId);
+    if (!task) return;
+    updateTask(taskId, { lane: laneId, manual_start: start });
+    updateScheduledTaskLocally(taskId, {
+      start,
+      duration: task.duration,
+      lane: laneId,
+    });
+    setSelectedTaskId(taskId);
+    showToast(
+      `已将“${task.name}”放到甘特图，点击“重新优化”更新排程`,
+      "info",
+    );
+  };
+
+  const updateDependency = (
+    previous: { sourceId: string; targetId: string } | null,
+    next: { sourceId: string; targetId: string } | null,
+  ) => {
+    if (!scenario) return;
+    if (!next) {
+      if (!previous) return;
+      updateScenario({
+        ...scenario,
+        tasks: scenario.tasks.map((task) =>
+          task.id === previous.targetId
+            ? {
+                ...task,
+                dependencies: task.dependencies.filter(
+                  (dependencyId) =>
+                    dependencyId !== previous.sourceId,
+                ),
+              }
+            : task,
+        ),
+      });
+      showToast("依赖关系已删除", "success");
+      return;
+    }
+    if (next.sourceId === next.targetId) {
+      showToast("动作不能依赖自身", "error");
+      return;
+    }
+    if (
+      previous?.sourceId === next.sourceId &&
+      previous.targetId === next.targetId
+    ) {
+      showToast("依赖关系未变化", "info");
+      return;
+    }
+    const targetTask = scenario.tasks.find(
+      (task) => task.id === next.targetId,
+    );
+    if (!targetTask) return;
+    if (
+      !previous &&
+      targetTask.dependencies.includes(next.sourceId)
+    ) {
+      showToast("该依赖已经存在", "info");
+      return;
+    }
+
+    const tasks = scenario.tasks.map((task) => {
+      let dependencies = task.dependencies;
+      if (previous && task.id === previous.targetId) {
+        dependencies = dependencies.filter(
+          (dependencyId) => dependencyId !== previous.sourceId,
+        );
+      }
+      if (
+        task.id === next.targetId &&
+        !dependencies.includes(next.sourceId)
+      ) {
+        dependencies = [...dependencies, next.sourceId];
+      }
+      return dependencies === task.dependencies
+        ? task
+        : { ...task, dependencies };
+    });
+    if (wouldCreateDependencyCycle(tasks, next.sourceId, next.targetId)) {
+      showToast("该依赖会形成循环，无法建立", "error");
+      return;
+    }
+    updateScenario({ ...scenario, tasks });
+    showToast(
+      previous ? "依赖关系已修改" : "依赖关系已建立",
+      "success",
+    );
   };
 
   const setLoopStart = (taskId: string) => {
@@ -880,11 +1120,11 @@ export default function App() {
   const exportCsv = () => {
     if (!scenario || !activeWorksheet) return;
     downloadFile(
-      `${safeFilename(activeWorksheet.name)}-动作表.csv`,
-      `\uFEFF${scenarioToCsv(scenario)}`,
+      `${safeFilename(activeWorksheet.name)}-设备节拍表.csv`,
+      `\uFEFF${scenarioToGanttCsv(scenario, schedule, repeatCount)}`,
       "text/csv;charset=utf-8",
     );
-    showToast("动作约束表已导出 CSV", "success");
+    showToast("设备节拍表已导出 CSV", "success");
   };
 
   const downloadJsonTemplate = () => {
@@ -978,7 +1218,9 @@ export default function App() {
     setWorksheets([]);
     setActiveWorksheetId(null);
     setSchedule(null);
+    setAppliedScheduleKey("");
     setScheduleDiagnostics([]);
+    initiallyScheduledWorksheet.current = null;
   };
 
   if (isAuthChecking) {
@@ -1090,19 +1332,8 @@ export default function App() {
     : "—";
 
   const optimizeNow = () => {
-    const automaticScenario: Scenario = {
-      ...scenario,
-      tasks: scenario.tasks.map((task) => ({
-        ...task,
-        manual_start: null,
-      })),
-    };
-    const manualCount = scenario.tasks.filter(
-      (task) => task.manual_start != null,
-    ).length;
-    if (manualCount) updateScenario(automaticScenario);
-    const schedulingScenario = toSchedulingScenario(automaticScenario);
-    const key = JSON.stringify(schedulingScenario);
+    const targetScenario = toSchedulingScenario(scenario);
+    const key = JSON.stringify(targetScenario);
     if (schedule && lastScheduledKey.current === key && !hasErrors) {
       showToast(
         `当前结果已是最新：${formatSeconds(schedule.metrics.makespan, 2)}，无需重复求解`,
@@ -1110,7 +1341,7 @@ export default function App() {
       );
       return;
     }
-    void runSchedule(schedulingScenario, { announce: true });
+    void runSchedule(targetScenario, { announce: true });
   };
 
   const clearManualMoves = () => {
@@ -1122,7 +1353,7 @@ export default function App() {
         manual_start: null,
       })),
     });
-    showToast("已清除全部手动调整，正在恢复自动排程", "info");
+    showToast("已清除全部手动调整，点击“重新优化”更新排程", "info");
   };
 
   return (
@@ -1579,11 +1810,17 @@ export default function App() {
                       release_after_task_id: scenario.tasks.at(-1)!.id,
                     }
                   : null);
-              updateScenario({
+              const nextScenario = {
                 ...scenario,
                 repeat_count: count,
                 loop: nextLoop,
-              });
+              };
+              updateScenario(nextScenario);
+              setSchedule((current) =>
+                current
+                  ? previewRepeatCount(current, nextScenario, count)
+                  : current,
+              );
             }}
             onLoopChange={(startTaskId, releaseTaskId) =>
               updateScenario({
@@ -1619,7 +1856,9 @@ export default function App() {
                       : "当前工作表中没有有效排程结果"}
                   </span>
                 </div>
-                <span className="diagnostic-fix-hint">修复后自动重新排程</span>
+                <span className="diagnostic-fix-hint">
+                  修复后点击“重新优化”更新
+                </span>
               </header>
               <div className="diagnostic-list">
                 {errorDiagnostics.map((diagnostic, index) => (
@@ -1749,18 +1988,23 @@ export default function App() {
             selectedTaskId={selectedTaskId}
             taskCodes={taskCodes}
             isScheduling={isScheduling}
+            isScheduleDirty={isScheduleDirty}
             hasErrors={hasErrors}
             errorCount={errorDiagnostics.length}
             repeatCount={repeatCount}
             cycleTime={cycleTime}
             shortestCycleTime={shortestCycleTime}
             ctStartTaskId={ctStartTaskId}
-            fontScale={uiScale}
             onSelect={setSelectedTaskId}
             onExportCsv={exportCsv}
             onRunOptimize={optimizeNow}
             onNotify={showToast}
-            onTaskTimeChange={(taskId, patch) => updateTask(taskId, patch)}
+            onTaskTimeChange={handleTaskTimeChange}
+            onMoveTaskToLane={moveTaskToGantt}
+            onUpdateDependency={updateDependency}
+            onDeleteTask={(taskId) => {
+              if (taskId === selectedTaskId) deleteTask();
+            }}
             onClearManualMoves={clearManualMoves}
           />
         </section>
@@ -1777,7 +2021,13 @@ export default function App() {
             setIsInspectorCollapsed((collapsed) => !collapsed)
           }
           onChange={(patch) => {
-            if (selectedTaskId) updateTask(selectedTaskId, patch);
+            if (!selectedTaskId) return;
+            updateTask(selectedTaskId, patch);
+            if (typeof patch.duration === "number") {
+              updateScheduledTaskLocally(selectedTaskId, {
+                duration: patch.duration,
+              });
+            }
           }}
           onDelete={deleteTask}
           onDuplicate={duplicateTask}

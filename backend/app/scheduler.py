@@ -427,7 +427,7 @@ def _expand_cycles(
                         "id": task_id,
                         "dependencies": list(dict.fromkeys(dependencies)),
                         "stop_after": list(dict.fromkeys(stop_after)),
-                        "manual_start": None,
+                        "manual_start": task.manual_start if iteration == 1 else None,
                     }
                 )
             )

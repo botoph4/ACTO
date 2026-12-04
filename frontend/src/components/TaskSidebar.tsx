@@ -5,6 +5,7 @@ import {
   ChevronRight,
   CircleDot,
   GitMerge,
+  GripVertical,
   ListChecks,
   Plus,
   Search,
@@ -62,8 +63,21 @@ function TaskRow({
 }) {
   const isMotion = task.motion_type === "motion";
   return (
-    <div className={`task-row ${selected ? "task-row-selected" : ""}`}>
+    <div
+      className={`task-row ${selected ? "task-row-selected" : ""}`}
+      draggable
+      data-task-id={task.id}
+      title="拖动到甘特图，调整执行单元和开始时间"
+      onDragStart={(event) => {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("application/x-acto-task", task.id);
+        event.dataTransfer.setData("text/plain", task.id);
+      }}
+    >
       <button className="task-row-main" onClick={onSelect} type="button">
+        <span className="task-drag-handle" aria-hidden="true">
+          <GripVertical size={12} />
+        </span>
         <span
           className="task-code"
           style={{
