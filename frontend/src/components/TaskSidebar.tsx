@@ -34,6 +34,7 @@ type Props = {
   onAddLane: () => void;
   onUpdateLane: (laneId: string, patch: Partial<Lane>) => void;
   onDeleteLane: (laneId: string) => void;
+  onReorderLane: (sourceId: string, targetId: string) => void;
   onToggleBarrierLane: (laneId: string) => void;
   onSetLoopStart: (taskId: string) => void;
   onSetLoopEnd: (taskId: string) => void;
@@ -202,12 +203,14 @@ export default function TaskSidebar({
   onAddLane,
   onUpdateLane,
   onDeleteLane,
+  onReorderLane,
   onToggleBarrierLane,
   onSetLoopStart,
   onSetLoopEnd,
 }: Props) {
   const [isAddingTag, setIsAddingTag] = useState(false);
   const [newTag, setNewTag] = useState("");
+  const [dragOverLaneId, setDragOverLaneId] = useState<string | null>(null);
   const addTagInputRef = useRef<HTMLInputElement>(null);
   const tags = scenario.tags ?? [];
   const barrierLaneIds = scenario.barrier_lane_ids ?? [];
@@ -461,7 +464,7 @@ export default function TaskSidebar({
             </button>
           </div>
           <p className="unit-inline-help">
-            直接修改名称或颜色。同一执行单元内动作串行，不同执行单元可并行。
+            直接修改名称或颜色；拖动左侧手柄可调整执行单元行的上下顺序。同一执行单元内动作串行，不同执行单元可并行。
           </p>
           <section className="unit-barrier-card">
             <header>
@@ -513,9 +516,60 @@ export default function TaskSidebar({
                   task.locked_resources.includes(lane.id),
               ).length;
               return (
-                <div className="unit-inline-row" key={lane.id}>
-                  <span className="unit-inline-index">
-                    {String(index + 1).padStart(2, "0")}
+                <div
+                  className={`unit-inline-row ${
+                    dragOverLaneId === lane.id ? "drop-target" : ""
+                  }`}
+                  key={lane.id}
+                  onDragOver={(event) => {
+                    if (
+                      !event.dataTransfer.types.includes(
+                        "application/x-acto-lane",
+                      )
+                    ) {
+                      return;
+                    }
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "move";
+                    setDragOverLaneId(lane.id);
+                  }}
+                  onDragLeave={(event) => {
+                    if (
+                      !(
+                        event.relatedTarget instanceof Node &&
+                        event.currentTarget.contains(event.relatedTarget)
+                      )
+                    ) {
+                      setDragOverLaneId(null);
+                    }
+                  }}
+                  onDrop={(event) => {
+                    const sourceId =
+                      event.dataTransfer.getData(
+                        "application/x-acto-lane",
+                      ) || event.dataTransfer.getData("text/plain");
+                    setDragOverLaneId(null);
+                    if (!sourceId || sourceId === lane.id) return;
+                    event.preventDefault();
+                    onReorderLane(sourceId, lane.id);
+                  }}
+                >
+                  <span
+                    className="unit-inline-drag"
+                    draggable
+                    title={`拖动调整“${lane.name}”的行顺序`}
+                    onDragStart={(event) => {
+                      event.dataTransfer.effectAllowed = "move";
+                      event.dataTransfer.setData(
+                        "application/x-acto-lane",
+                        lane.id,
+                      );
+                      event.dataTransfer.setData("text/plain", lane.id);
+                    }}
+                    onDragEnd={() => setDragOverLaneId(null)}
+                  >
+                    <GripVertical size={11} />
+                    <em>{String(index + 1).padStart(2, "0")}</em>
                   </span>
                   <label
                     className="unit-inline-color"

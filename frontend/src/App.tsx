@@ -1023,6 +1023,24 @@ export default function App() {
     }));
   };
 
+  const reorderExecutionUnit = (sourceId: string, targetId: string) => {
+    if (sourceId === targetId) return;
+    updateScenario((current) => {
+      const fromIndex = current.lanes.findIndex(
+        (lane) => lane.id === sourceId,
+      );
+      const toIndex = current.lanes.findIndex(
+        (lane) => lane.id === targetId,
+      );
+      if (fromIndex < 0 || toIndex < 0) return current;
+      const lanes = [...current.lanes];
+      const [moved] = lanes.splice(fromIndex, 1);
+      lanes.splice(toIndex, 0, moved);
+      return { ...current, lanes };
+    });
+    showToast("已调整执行单元行顺序", "info");
+  };
+
   const addExecutionUnit = () => {
     if (!scenario) return;
     const number = scenario.lanes.length + 1;
@@ -1911,6 +1929,7 @@ export default function App() {
           onAddLane={addExecutionUnit}
           onUpdateLane={updateLane}
           onDeleteLane={deleteExecutionUnit}
+          onReorderLane={reorderExecutionUnit}
           onToggleBarrierLane={toggleBarrierLane}
           onSetLoopStart={setLoopStart}
           onSetLoopEnd={setLoopEnd}
@@ -2127,6 +2146,7 @@ export default function App() {
             onTaskTimeChange={handleTaskTimeChange}
             onMoveTaskToLane={moveTaskToGantt}
             onUpdateDependency={updateDependency}
+            onReorderLane={reorderExecutionUnit}
             onDeleteTask={(taskId) => {
               if (taskId === selectedTaskId) deleteTask();
             }}

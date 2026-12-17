@@ -1429,9 +1429,19 @@ textarea:focus-visible {
   padding: 6px 5px;
   border-bottom: 1px solid #edf0f4;
   display: grid;
-  grid-template-columns: 20px 24px minmax(80px, 1fr) 38px 28px 24px;
+  grid-template-columns: 27px 24px minmax(80px, 1fr) 38px 28px 24px;
   align-items: center;
   gap: 5px;
+  transition:
+    background 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.unit-inline-row.drop-target {
+  background: #f2f6ff;
+  box-shadow:
+    inset 0 2px 0 #6f91ff,
+    inset 0 -2px 0 #6f91ff;
 }
 
 .unit-inline-row:last-child {
@@ -1441,6 +1451,33 @@ textarea:focus-visible {
 .unit-inline-index {
   color: #a0a8b5;
   font: 500 calc(7px * var(--font-scale, 1))/1 "DM Mono", monospace;
+}
+
+.unit-inline-drag {
+  width: 27px;
+  height: 32px;
+  border-radius: 6px;
+  color: #9aa4b5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: grab;
+  user-select: none;
+}
+
+.unit-inline-drag:hover {
+  color: #315efb;
+  background: #eef3ff;
+}
+
+.unit-inline-drag:active {
+  cursor: grabbing;
+}
+
+.unit-inline-drag em {
+  font: 500 calc(6.8px * var(--font-scale, 1))/1 "DM Mono", monospace;
+  font-style: normal;
 }
 
 .unit-inline-color {
@@ -3297,6 +3334,21 @@ textarea:focus-visible {
   background: #fdfdfe;
   border-right: 1px solid var(--line);
   border-bottom: 1px solid #eef1f5;
+  cursor: grab;
+  transition:
+    background 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.lane-label:active {
+  cursor: grabbing;
+}
+
+.lane-label.drop-target {
+  background: #eef3ff;
+  box-shadow:
+    inset 0 2px 0 #6f91ff,
+    inset 0 -2px 0 #6f91ff;
 }
 
 .lane-label > span:last-child {

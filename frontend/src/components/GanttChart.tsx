@@ -271,6 +271,7 @@ type Props = {
     previous: DependencyRelation | null,
     next: DependencyRelation | null,
   ) => void;
+  onReorderLane: (sourceId: string, targetId: string) => void;
   onDeleteTask: (taskId: string) => void;
   onClearManualMoves: () => void;
 };
@@ -295,6 +296,7 @@ export default function GanttChart({
   onTaskTimeChange,
   onMoveTaskToLane,
   onUpdateDependency,
+  onReorderLane,
   onDeleteTask,
   onClearManualMoves,
 }: Props) {
@@ -307,6 +309,9 @@ export default function GanttChart({
   const [isExporting, setIsExporting] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [dropLaneId, setDropLaneId] = useState<string | null>(null);
+  const [dropLaneOrderId, setDropLaneOrderId] = useState<string | null>(
+    null,
+  );
   const [linkSourceId, setLinkSourceId] = useState<string | null>(null);
   const [selectedDependency, setSelectedDependency] =
     useState<SelectedDependency | null>(null);
@@ -1863,7 +1868,55 @@ export default function GanttChart({
                   key={lane.id}
                   style={{ height }}
                 >
-                  <div className="lane-label" style={{ height }}>
+                  <div
+                    className={`lane-label ${
+                      dropLaneOrderId === lane.id ? "drop-target" : ""
+                    }`}
+                    style={{ height }}
+                    draggable
+                    title="拖动调整执行单元行顺序"
+                    onDragStart={(event) => {
+                      event.dataTransfer.effectAllowed = "move";
+                      event.dataTransfer.setData(
+                        "application/x-acto-lane",
+                        lane.id,
+                      );
+                      event.dataTransfer.setData("text/plain", lane.id);
+                    }}
+                    onDragOver={(event) => {
+                      if (
+                        !event.dataTransfer.types.includes(
+                          "application/x-acto-lane",
+                        )
+                      ) {
+                        return;
+                      }
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = "move";
+                      setDropLaneOrderId(lane.id);
+                    }}
+                    onDragLeave={(event) => {
+                      if (
+                        !(
+                          event.relatedTarget instanceof Node &&
+                          event.currentTarget.contains(event.relatedTarget)
+                        )
+                      ) {
+                        setDropLaneOrderId(null);
+                      }
+                    }}
+                    onDragEnd={() => setDropLaneOrderId(null)}
+                    onDrop={(event) => {
+                      const sourceId =
+                        event.dataTransfer.getData(
+                          "application/x-acto-lane",
+                        ) || event.dataTransfer.getData("text/plain");
+                      setDropLaneOrderId(null);
+                      if (!sourceId || sourceId === lane.id) return;
+                      event.preventDefault();
+                      onReorderLane(sourceId, lane.id);
+                    }}
+                  >
                     <span
                       className="lane-monogram"
                       style={{
