@@ -212,15 +212,43 @@ def _validate(scenario: Scenario) -> list[Diagnostic]:
 
 
 def _active_barrier_lane_ids(scenario: Scenario) -> set[str]:
-    lane_ids = set(scenario.barrier_lane_ids)
+    task_lane_ids = {task.lane for task in scenario.tasks}
+    lane_ids = set(scenario.barrier_lane_ids) & task_lane_ids
     return lane_ids if len(lane_ids) >= 2 else set()
 
 
-def _barrier_first_task_ids(
+def _topological_task_ids(scenario: Scenario) -> list[str]:
+    task_ids = [task.id for task in scenario.tasks]
+    task_set = set(task_ids)
+    graph: dict[str, list[str]] = {task_id: [] for task_id in task_ids}
+    indegree = {task_id: 0 for task_id in task_ids}
+    for task in scenario.tasks:
+        for dependency in dict.fromkeys(task.dependencies + task.stop_after):
+            if dependency not in task_set or task.id in graph[dependency]:
+                continue
+            graph[dependency].append(task.id)
+            indegree[task.id] += 1
+    ready = deque(
+        task_id for task_id in task_ids if indegree[task_id] == 0
+    )
+    result: list[str] = []
+    while ready:
+        task_id = ready.popleft()
+        result.append(task_id)
+        for successor in graph[task_id]:
+            indegree[successor] -= 1
+            if indegree[successor] == 0:
+                ready.append(successor)
+    return result
+
+
+def _barrier_lane_sequences(
     scenario: Scenario,
     lane_ids: set[str],
-) -> list[str]:
-    result: list[str] = []
+) -> list[list[str]]:
+    order = _topological_task_ids(scenario)
+    rank = {task_id: index for index, task_id in enumerate(order)}
+    result: list[list[str]] = []
     for lane in scenario.lanes:
         if lane.id not in lane_ids:
             continue
@@ -229,16 +257,10 @@ def _barrier_first_task_ids(
         ]
         if not lane_tasks:
             continue
-        lane_task_ids = {task.id for task in lane_tasks}
-        roots = [
-            task
-            for task in lane_tasks
-            if not any(
-                dependency in lane_task_ids
-                for dependency in task.dependencies
-            )
-        ]
-        result.append((roots or lane_tasks)[0].id)
+        lane_tasks.sort(
+            key=lambda task: rank.get(task.id, len(order)),
+        )
+        result.append([task.id for task in lane_tasks])
     return result
 
 
@@ -447,11 +469,70 @@ def _empty_result(
 def _expand_cycles(
     scenario: Scenario,
 ) -> tuple[Scenario, dict[str, tuple[str, int]]]:
-    if scenario.repeat_count <= 1:
-        return scenario, {
-            task.id: (task.id, 1)
-            for task in scenario.tasks
+    barrier_lane_ids = _active_barrier_lane_ids(scenario)
+    barrier_sequences = _barrier_lane_sequences(
+        scenario,
+        barrier_lane_ids,
+    )
+    if len(barrier_sequences) < 2:
+        barrier_sequences = []
+    barrier_previous_by_task: dict[str, list[str]] = {}
+    barrier_first_task_ids: set[str] = set()
+    barrier_final_task_ids: list[str] = []
+    if barrier_sequences:
+        barrier_first_task_ids = {
+            sequence[0] for sequence in barrier_sequences
         }
+        barrier_final_task_ids = [
+            sequence[-1] for sequence in barrier_sequences
+        ]
+        max_steps = max(len(sequence) for sequence in barrier_sequences)
+        for step in range(max_steps):
+            current_tasks = [
+                sequence[step]
+                for sequence in barrier_sequences
+                if len(sequence) > step
+            ]
+            previous_tasks = (
+                [
+                    sequence[step - 1]
+                    for sequence in barrier_sequences
+                    if len(sequence) >= step
+                ]
+                if step > 0
+                else []
+            )
+            for task_id in current_tasks:
+                barrier_previous_by_task[task_id] = previous_tasks
+
+    if scenario.repeat_count <= 1:
+        expanded = []
+        metadata: dict[str, tuple[str, int]] = {}
+        for task in scenario.tasks:
+            dependencies = (
+                barrier_previous_by_task[task.id]
+                if task.id in barrier_previous_by_task
+                else task.dependencies
+            )
+            stop_after = (
+                []
+                if task.id in barrier_previous_by_task
+                else task.stop_after
+            )
+            expanded.append(
+                task.model_copy(
+                    update={
+                        "dependencies": list(dict.fromkeys(dependencies)),
+                        "stop_after": list(dict.fromkeys(stop_after)),
+                        "manual_start": _task_manual_start(task, 1),
+                    }
+                )
+            )
+            metadata[task.id] = (task.id, 1)
+        return (
+            scenario.model_copy(update={"tasks": expanded}),
+            metadata,
+        )
 
     start_task_id = (
         scenario.loop.start_task_id
@@ -465,39 +546,60 @@ def _expand_cycles(
     )
     expanded = []
     metadata: dict[str, tuple[str, int]] = {}
-    barrier_lane_ids = _active_barrier_lane_ids(scenario)
 
     def instance_id(task_id: str, iteration: int) -> str:
         return f"{task_id}__iter_{iteration}"
 
     for iteration in range(1, scenario.repeat_count + 1):
-        previous_barrier_dependencies = (
+        previous_barrier_final_dependencies = (
             [
-                f"{task.id}__iter_{iteration - 1}"
-                for task in scenario.tasks
-                if task.lane in barrier_lane_ids
+                instance_id(task_id, iteration - 1)
+                for task_id in barrier_final_task_ids
             ]
-            if iteration > 1 and barrier_lane_ids
+            if iteration > 1 and barrier_sequences
             else []
         )
         for task in scenario.tasks:
             task_id = instance_id(task.id, iteration)
-            dependencies = [
-                instance_id(dep, iteration)
-                for dep in task.dependencies
-            ]
-            if iteration > 1:
-                dependencies.append(instance_id(task.id, iteration - 1))
-                if task.id == start_task_id:
+            if task.id in barrier_previous_by_task:
+                dependencies = [
+                    instance_id(dep, iteration)
+                    for dep in barrier_previous_by_task[task.id]
+                ]
+                if (
+                    iteration > 1
+                    and task.id in barrier_first_task_ids
+                ):
+                    dependencies.extend(
+                        previous_barrier_final_dependencies
+                    )
+                if iteration > 1 and task.id == start_task_id:
                     dependencies.append(
                         instance_id(release_after_task_id, iteration - 1)
                     )
-                if task.lane in barrier_lane_ids:
-                    dependencies.extend(previous_barrier_dependencies)
-            stop_after = [
-                instance_id(dep, iteration)
-                for dep in task.stop_after
-            ]
+                stop_after = []
+            else:
+                dependencies = [
+                    instance_id(dep, iteration)
+                    for dep in task.dependencies
+                ]
+                if iteration > 1:
+                    dependencies.append(instance_id(task.id, iteration - 1))
+                    if task.id == start_task_id:
+                        dependencies.append(
+                            instance_id(release_after_task_id, iteration - 1)
+                        )
+                stop_after = [
+                    instance_id(dep, iteration)
+                    for dep in task.stop_after
+                ]
+            if iteration > 1 and task.id == start_task_id:
+                loop_dependency = instance_id(
+                    release_after_task_id,
+                    iteration - 1,
+                )
+                if loop_dependency not in dependencies:
+                    dependencies.append(loop_dependency)
             expanded.append(
                 task.model_copy(
                     update={
@@ -683,28 +785,33 @@ def solve_schedule(
             resource_intervals[resource].append(interval)
 
     barrier_lane_ids = _active_barrier_lane_ids(scenario)
-    barrier_first_tasks = _barrier_first_task_ids(
+    barrier_sequences = _barrier_lane_sequences(
         scenario,
         barrier_lane_ids,
     )
-    if len(barrier_first_tasks) >= 2:
+    if len(barrier_sequences) >= 2:
         effective_by_iteration = {
             (template_id, iteration): task_id
             for task_id, (template_id, iteration) in instance_metadata.items()
         }
         for iteration in range(1, scenario.repeat_count + 1):
-            effective_first_tasks = [
-                effective_by_iteration.get((task_id, iteration))
-                for task_id in barrier_first_tasks
-            ]
-            existing_first_tasks = [
-                task_id for task_id in effective_first_tasks if task_id
-            ]
-            if len(existing_first_tasks) < 2:
-                continue
-            anchor = starts[existing_first_tasks[0]]
-            for task_id in existing_first_tasks[1:]:
-                model.Add(starts[task_id] == anchor)
+            max_steps = max(len(sequence) for sequence in barrier_sequences)
+            for step in range(max_steps):
+                effective_step_tasks = [
+                    effective_by_iteration.get((sequence[step], iteration))
+                    for sequence in barrier_sequences
+                    if len(sequence) > step
+                ]
+                existing_step_tasks = [
+                    task_id
+                    for task_id in effective_step_tasks
+                    if task_id
+                ]
+                if len(existing_step_tasks) < 2:
+                    continue
+                anchor = starts[existing_step_tasks[0]]
+                for task_id in existing_step_tasks[1:]:
+                    model.Add(starts[task_id] == anchor)
 
     for task in effective_scenario.tasks:
         dependency_delay = (

@@ -476,7 +476,7 @@ export default function TaskSidebar({
               </strong>
             </header>
             <p>
-              选中的执行单元每轮同时开始；上一轮所有动作完成后才共同进入下一轮。
+              按动作步骤同步：所选执行单元的当前动作同时开始，全部完成后才共同进入下一动作；组内原跨单元依赖由屏障步骤接管。
             </p>
             <div
               className="unit-barrier-options"

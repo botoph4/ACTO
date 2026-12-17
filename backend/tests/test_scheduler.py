@@ -383,6 +383,9 @@ def test_barrier_group_starts_together_and_waits_for_all_lanes():
     }
 
     assert by_key[("a1", 1)].start == by_key[("b1", 1)].start
+    assert by_key[("a2", 1)].start == by_key[("b2", 1)].start == 1
+    assert by_key[("b2", 1)].end == 2
+    assert by_key[("a2", 1)].end == 3
     assert by_key[("a1", 2)].start == by_key[("b1", 2)].start
     first_cycle_end = max(
         item.end
@@ -391,6 +394,52 @@ def test_barrier_group_starts_together_and_waits_for_all_lanes():
     )
     assert by_key[("a1", 2)].start == first_cycle_end
     assert by_key[("b1", 2)].start == first_cycle_end
+
+
+def test_barrier_step_overrides_conflicting_cross_lane_dependency():
+    scenario = Scenario(
+        id="barrier-overrides-chain",
+        name="barrier-overrides-chain",
+        barrier_lane_ids=["lane_a", "lane_b"],
+        lanes=[
+            Lane(id="lane_a", name="A", short_name="A", color="#111111"),
+            Lane(id="lane_b", name="B", short_name="B", color="#222222"),
+        ],
+        tasks=[
+            Task(id="a1", name="A1", lane="lane_a", duration=1, color="#111111"),
+            Task(
+                id="a2",
+                name="A2",
+                lane="lane_a",
+                duration=1,
+                color="#111111",
+                dependencies=["a1"],
+            ),
+            Task(
+                id="b1",
+                name="B1",
+                lane="lane_b",
+                duration=2,
+                color="#222222",
+                dependencies=["a1"],
+            ),
+            Task(
+                id="b2",
+                name="B2",
+                lane="lane_b",
+                duration=1,
+                color="#222222",
+                dependencies=["b1"],
+            ),
+        ],
+    )
+
+    result = solve_schedule(scenario, time_limit_seconds=1)
+    by_id = {item.template_id: item for item in result.scheduled_tasks}
+
+    assert by_id["a1"].start == by_id["b1"].start == 0
+    assert by_id["a2"].start == by_id["b2"].start == 2
+    assert result.metrics.makespan == 3
 
 
 def test_single_lane_barrier_selection_has_no_effect():
