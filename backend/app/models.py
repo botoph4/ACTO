@@ -30,6 +30,11 @@ class Lane(BaseModel):
     description: str = ""
 
 
+class ManualStart(BaseModel):
+    iteration: int = Field(ge=1, le=999)
+    start: float = Field(ge=0, le=600)
+
+
 class Task(BaseModel):
     id: str
     name: str
@@ -43,6 +48,10 @@ class Task(BaseModel):
     locked_resources: list[str] = Field(default_factory=list)
     notes: str = ""
     manual_start: float | None = Field(default=None, ge=0, le=600)
+    manual_starts: list[ManualStart] = Field(
+        default_factory=list,
+        max_length=999,
+    )
     motion_type: Literal["motion", "non_motion"] = "non_motion"
     motion_distance_mm: float | None = Field(default=None, gt=0, le=1_000_000)
     motion_velocity_mm_s: float | None = Field(default=None, gt=0, le=1_000_000)
@@ -104,6 +113,7 @@ class Scenario(BaseModel):
     repeat_count: int = Field(default=1, ge=1, le=999)
     loop: LoopConfig | None = None
     ct_range: CtRange | None = None
+    barrier_lane_ids: list[str] = Field(default_factory=list, max_length=64)
     lanes: list[Lane]
     tasks: list[Task]
 

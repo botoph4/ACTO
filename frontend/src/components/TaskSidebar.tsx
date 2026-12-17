@@ -34,6 +34,7 @@ type Props = {
   onAddLane: () => void;
   onUpdateLane: (laneId: string, patch: Partial<Lane>) => void;
   onDeleteLane: (laneId: string) => void;
+  onToggleBarrierLane: (laneId: string) => void;
   onSetLoopStart: (taskId: string) => void;
   onSetLoopEnd: (taskId: string) => void;
 };
@@ -62,6 +63,11 @@ function TaskRow({
   onSetLoopEnd: () => void;
 }) {
   const isMotion = task.motion_type === "motion";
+  const manualMoveCount =
+    (task.manual_start != null ? 1 : 0) +
+    (task.manual_starts?.length ?? 0);
+  const firstManualStart =
+    task.manual_start ?? task.manual_starts?.[0]?.start ?? null;
   return (
     <div
       className={`task-row ${selected ? "task-row-selected" : ""}`}
@@ -137,11 +143,13 @@ function TaskRow({
             {isLoopEnd && (
               <span className="task-loop-badge end">回跳点</span>
             )}
-            {task.manual_start != null && (
+            {manualMoveCount > 0 && (
               <>
                 <span className="task-meta-dot">·</span>
                 <span className="manual-badge">
-                  手动 {task.manual_start.toFixed(1)}s
+                  {manualMoveCount > 1
+                    ? `手动 ${manualMoveCount} 处`
+                    : `手动 ${firstManualStart?.toFixed(1)}s`}
                 </span>
               </>
             )}
@@ -194,6 +202,7 @@ export default function TaskSidebar({
   onAddLane,
   onUpdateLane,
   onDeleteLane,
+  onToggleBarrierLane,
   onSetLoopStart,
   onSetLoopEnd,
 }: Props) {
@@ -201,6 +210,8 @@ export default function TaskSidebar({
   const [newTag, setNewTag] = useState("");
   const addTagInputRef = useRef<HTMLInputElement>(null);
   const tags = scenario.tags ?? [];
+  const barrierLaneIds = scenario.barrier_lane_ids ?? [];
+  const barrierActive = barrierLaneIds.length >= 2;
   const laneMap = new Map(scenario.lanes.map((lane) => [lane.id, lane]));
   const query = search.trim().toLowerCase();
   const filtered = query
@@ -452,6 +463,48 @@ export default function TaskSidebar({
           <p className="unit-inline-help">
             直接修改名称或颜色。同一执行单元内动作串行，不同执行单元可并行。
           </p>
+          <section className="unit-barrier-card">
+            <header>
+              <span>
+                <GitMerge size={12} />
+                并发屏障
+              </span>
+              <strong className={barrierActive ? "active" : ""}>
+                {barrierActive
+                  ? `${barrierLaneIds.length} 个执行单元`
+                  : "未启用"}
+              </strong>
+            </header>
+            <p>
+              选中的执行单元每轮同时开始；上一轮所有动作完成后才共同进入下一轮。
+            </p>
+            <div
+              className="unit-barrier-options"
+              role="group"
+              aria-label="选择并发屏障执行单元"
+            >
+              {scenario.lanes.map((lane) => {
+                const selected = barrierLaneIds.includes(lane.id);
+                return (
+                  <button
+                    type="button"
+                    key={lane.id}
+                    className={selected ? "active" : ""}
+                    aria-pressed={selected}
+                    onClick={() => onToggleBarrierLane(lane.id)}
+                    title={`${selected ? "从同步屏障移除" : "加入同步屏障"}：${lane.name}`}
+                  >
+                    <i style={{ background: lane.color }} />
+                    <span>{lane.name}</span>
+                    {selected && <Check size={10} />}
+                  </button>
+                );
+              })}
+            </div>
+            {barrierLaneIds.length === 1 && (
+              <small>再选择 1 个执行单元即可启用屏障。</small>
+            )}
+          </section>
           <div className="unit-inline-list">
             {scenario.lanes.map((lane, index) => {
               const usage = scenario.tasks.filter(

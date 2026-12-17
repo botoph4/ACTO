@@ -128,6 +128,8 @@ type DragMode = "move" | "resize-start" | "resize-end";
 
 type DragState = {
   taskId: string;
+  instanceId: string;
+  repeatIndex: number;
   mode: DragMode;
   originX: number;
   originStart: number;
@@ -138,6 +140,8 @@ type DragState = {
 
 type TimePreview = {
   taskId: string;
+  instanceId: string;
+  repeatIndex: number;
   start: number;
   end: number;
   duration: number;
@@ -187,6 +191,17 @@ function dependencyDelaySeconds(task: Task): number {
     return 0;
   }
   return Math.max(0, task.dependency_delay_seconds ?? 0);
+}
+
+function manualStartForIteration(
+  task: Task,
+  iteration: number,
+): number | null {
+  const override = task.manual_starts?.find(
+    (item) => item.iteration === iteration,
+  );
+  if (override) return override.start;
+  return iteration === 1 ? (task.manual_start ?? null) : null;
 }
 
 function drawConnector(
@@ -245,6 +260,7 @@ type Props = {
   onTaskTimeChange: (
     taskId: string,
     patch: { manual_start: number; duration: number },
+    iteration?: number,
   ) => void;
   onMoveTaskToLane: (
     taskId: string,
@@ -306,6 +322,11 @@ export default function GanttChart({
     scenario.loop?.start_task_id || null;
   const loopReleaseTaskId =
     scenario.loop?.release_after_task_id || null;
+  const activeBarrierLaneIds = new Set(
+    (scenario.barrier_lane_ids ?? []).length >= 2
+      ? scenario.barrier_lane_ids
+      : [],
+  );
   const instances = useMemo<GanttInstance[]>(
     () => {
       const scheduledInstances =
@@ -352,11 +373,9 @@ export default function GanttChart({
     },
     [schedule, scenario.tasks],
   );
-  const scheduledMap = new Map<string, ScheduledTask>();
-  for (const task of instances) {
-    const templateId = task.templateId;
-    if (!scheduledMap.has(templateId)) scheduledMap.set(templateId, task);
-  }
+  const instanceById = new Map(
+    instances.map((item) => [item.instanceId, item]),
+  );
   const draftMakespan = instances.reduce(
     (maximum, task) => Math.max(maximum, task.end),
     0,
@@ -385,7 +404,7 @@ export default function GanttChart({
       const task = tasksMap.get(item.templateId);
       if (!task) continue;
       const preview =
-        item.repeatIndex === 0 && timePreview?.taskId === task.id
+        timePreview?.instanceId === item.instanceId
           ? timePreview
           : null;
       const duration = preview?.duration ?? item.duration;
@@ -545,7 +564,9 @@ export default function GanttChart({
   };
 
   const manualCount = scenario.tasks.filter(
-    (task) => task.manual_start != null,
+    (task) =>
+      task.manual_start != null ||
+      (task.manual_starts?.length ?? 0) > 0,
   ).length;
 
   const snapTime = (value: number) =>
@@ -619,16 +640,17 @@ export default function GanttChart({
 
   const beginDrag = (
     event: React.PointerEvent<HTMLElement>,
-    taskId: string,
+    item: GanttInstance,
     mode: DragMode,
   ) => {
-    const item = scheduledMap.get(taskId);
-    if (!item || isScheduling) return;
+    if (isScheduling) return;
     event.preventDefault();
     event.stopPropagation();
-    onSelect(taskId);
+    onSelect(item.templateId);
     const nextDrag: DragState = {
-      taskId,
+      taskId: item.templateId,
+      instanceId: item.instanceId,
+      repeatIndex: item.repeatIndex,
       mode,
       originX: event.clientX,
       originStart: item.start,
@@ -638,7 +660,9 @@ export default function GanttChart({
     };
     setDrag(nextDrag);
     setPreview({
-      taskId,
+      taskId: item.templateId,
+      instanceId: item.instanceId,
+      repeatIndex: item.repeatIndex,
       start: item.start,
       end: item.end,
       duration: item.duration,
@@ -677,6 +701,8 @@ export default function GanttChart({
     setDragState(nextDrag);
     setPreview({
       taskId: current.taskId,
+      instanceId: current.instanceId,
+      repeatIndex: current.repeatIndex,
       start,
       end: start + duration,
       duration,
@@ -687,10 +713,14 @@ export default function GanttChart({
     const current = dragStateRef.current;
     const preview = timePreviewRef.current;
     if (commit && current?.moved && preview) {
-      onTaskTimeChange(current.taskId, {
-        manual_start: preview.start,
-        duration: preview.duration,
-      });
+      onTaskTimeChange(
+        current.taskId,
+        {
+          manual_start: preview.start,
+          duration: preview.duration,
+        },
+        current.repeatIndex + 1,
+      );
       window.setTimeout(() => {
         if (timePreviewRef.current === preview) setPreview(null);
       }, 1200);
@@ -702,7 +732,7 @@ export default function GanttChart({
 
   useEffect(() => {
     if (!timePreview || dragState) return;
-    const item = scheduledMap.get(timePreview.taskId);
+    const item = instanceById.get(timePreview.instanceId);
     if (
       item &&
       Math.abs(item.start - timePreview.start) < 0.05 &&
@@ -710,7 +740,7 @@ export default function GanttChart({
     ) {
       setPreview(null);
     }
-  }, [schedule, dragState, scheduledMap, timePreview]);
+  }, [schedule, dragState, instanceById, timePreview]);
 
   const dependencyPaths: ConnectorPath[] =
     showDependencies && schedule
@@ -732,11 +762,13 @@ export default function GanttChart({
                 );
                 if (!sourceSchedule || !targetSchedule) return null;
                 const x1 =
-                  (repeatIndex === 0 && timePreview?.taskId === sourceId
+                  (timePreview?.taskId === sourceId &&
+                  timePreview.repeatIndex === repeatIndex
                     ? timePreview.end
                     : sourceSchedule.end) * scale;
                 const x2 =
-                  ((repeatIndex === 0 && timePreview?.taskId === target.id
+                  ((timePreview?.taskId === target.id &&
+                  timePreview.repeatIndex === repeatIndex
                     ? timePreview.start
                     : targetSchedule.start) -
                     dependencyDelaySeconds(target)) *
@@ -1107,7 +1139,8 @@ export default function GanttChart({
         const fontSize = tiny ? 7.5 : compact ? 8.4 : 8.8;
         const lineHeight = fontSize * 1.28;
         const code = taskCodes.get(task.id) ?? "—";
-        const manual = task.manual_start != null;
+        const manual =
+          manualStartForIteration(task, item.repeatIndex + 1) != null;
         const isLoopStart = task.id === loopStartTaskId;
         const isLoopEnd = task.id === loopReleaseTaskId;
         const radius = tiny ? 4 : compact ? 6 : 8;
@@ -1823,6 +1856,7 @@ export default function GanttChart({
               const laneTemplateTasks = scenario.tasks.filter(
                 (task) => task.lane === lane.id,
               );
+              const isBarrierLane = activeBarrierLaneIds.has(lane.id);
               return (
                 <div
                   className="gantt-row"
@@ -1840,7 +1874,18 @@ export default function GanttChart({
                       {lane.short_name}
                     </span>
                     <span>
-                      <strong>{lane.name}</strong>
+                      <strong
+                        title={
+                          isBarrierLane
+                            ? "该执行单元参与并发屏障"
+                            : undefined
+                        }
+                      >
+                        {isBarrierLane && (
+                          <i className="lane-barrier-badge">屏障</i>
+                        )}
+                        {lane.name}
+                      </strong>
                       <small>
                         {laneTemplateTasks.length} 个动作 ×{repeatCount} ·{" "}
                         {(laneTemplateTasks
@@ -1918,8 +1963,7 @@ export default function GanttChart({
                       const task = tasksMap.get(item.templateId);
                       if (!task) return null;
                       const preview =
-                        item.repeatIndex === 0 &&
-                        timePreview?.taskId === task.id
+                        timePreview?.instanceId === item.instanceId
                           ? timePreview
                           : null;
                       const displayStart = preview?.start ?? item.start;
@@ -1945,16 +1989,18 @@ export default function GanttChart({
                       const selected = task.id === selectedTaskId;
                       const code = taskCodes.get(task.id) ?? "—";
                       const activelyDragging =
-                        item.repeatIndex === 0 &&
-                        dragState?.taskId === task.id &&
+                        dragState?.instanceId === item.instanceId &&
                         dragState.moved;
                       const manual =
-                        task.manual_start != null || preview != null;
+                        manualStartForIteration(
+                          task,
+                          item.repeatIndex + 1,
+                        ) != null || preview != null;
                       const isLoopStart = task.id === loopStartTaskId;
                       const isLoopEnd = task.id === loopReleaseTaskId;
-                      const draggable = item.repeatIndex === 0;
-                      const showDependencyPorts =
-                        showDependencies && item.repeatIndex === 0;
+                      const canMove = true;
+                      const canResize = item.repeatIndex === 0;
+                      const showDependencyPorts = showDependencies;
                       const sourcePortActive =
                         linkSourceId === task.id;
                       const targetPortReady = Boolean(linkSourceId);
@@ -2025,7 +2071,7 @@ export default function GanttChart({
                               onSelect(task.id);
                             }}
                             onPointerDown={
-                              draggable
+                              canMove
                                 ? (event) => {
                                     if (
                                       event.metaKey ||
@@ -2034,22 +2080,22 @@ export default function GanttChart({
                                       event.stopPropagation();
                                       return;
                                     }
-                                    beginDrag(event, task.id, "move");
+                                    beginDrag(event, item, "move");
                                   }
                                 : undefined
                             }
-                            onPointerMove={draggable ? moveDrag : undefined}
+                            onPointerMove={canMove ? moveDrag : undefined}
                             onPointerUp={
-                              draggable
+                              canMove
                                 ? () => finishDrag(true)
                                 : undefined
                             }
                             onPointerCancel={
-                              draggable
+                              canMove
                                 ? () => finishDrag(false)
                                 : undefined
                             }
-                            title={`${code} · ${task.name}${isLoopStart ? " · 循环开始" : ""}${isLoopEnd ? " · 循环结束/回跳" : ""}\n第 ${item.repeatIndex + 1} 次 · ${displayStart.toFixed(2)}s → ${displayEnd.toFixed(2)}s · ${displayDuration.toFixed(1)}s${delaySeconds > 0 ? ` · 前置等待 ${delaySeconds.toFixed(1)}s` : ""}${manual ? " · 手动调整" : ""}${draggable ? "\n拖动第一个循环实例移动或调整时长" : "\n重复实例由模板和重复次数生成"}`}
+                            title={`${code} · ${task.name}${isLoopStart ? " · 循环开始" : ""}${isLoopEnd ? " · 循环结束/回跳" : ""}\n第 ${item.repeatIndex + 1} 次 · ${displayStart.toFixed(2)}s → ${displayEnd.toFixed(2)}s · ${displayDuration.toFixed(1)}s${delaySeconds > 0 ? ` · 前置等待 ${delaySeconds.toFixed(1)}s` : ""}${manual ? " · 手动调整" : ""}\n拖动当前循环 bar 调整开始时间${canResize ? "或拖动两端调整时长" : ""}`}
                           >
                             {delayWidth > 0 && (
                               <>
@@ -2111,7 +2157,7 @@ export default function GanttChart({
                             {selected && (
                               <span className="selected-handle" />
                             )}
-                            {draggable && (
+                            {canResize && (
                               <>
                                 <span
                                   className="bar-resize-handle resize-left"
@@ -2121,17 +2167,25 @@ export default function GanttChart({
                                       : undefined
                                   }
                                   onPointerDown={(event) =>
-                                    beginDrag(
-                                      event,
-                                      task.id,
-                                      "resize-start",
-                                    )
+                                    event.metaKey || event.ctrlKey
+                                      ? event.stopPropagation()
+                                      : beginDrag(
+                                          event,
+                                          item,
+                                          "resize-start",
+                                        )
                                   }
                                 />
                                 <span
                                   className="bar-resize-handle resize-right"
                                   onPointerDown={(event) =>
-                                    beginDrag(event, task.id, "resize-end")
+                                    event.metaKey || event.ctrlKey
+                                      ? event.stopPropagation()
+                                      : beginDrag(
+                                          event,
+                                          item,
+                                          "resize-end",
+                                        )
                                   }
                                 />
                               </>
@@ -2248,7 +2302,7 @@ export default function GanttChart({
             : selectedDependency
             ? "点击新端点修改依赖；按 Delete 删除，按 Esc 取消"
             : repeatCount > 1
-            ? "循环模式：拖动第一个循环实例调整，点击“重新优化”更新排程"
+            ? "循环模式：可拖动任一循环 bar 调整开始时间，点击“重新优化”更新排程"
             : "拖动色块调整开始时间；按住 ⌘/Ctrl 点击另一条 bar 建立依赖"}
         </div>
       </footer>

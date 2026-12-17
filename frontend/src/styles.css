@@ -1301,6 +1301,122 @@ textarea:focus-visible {
   line-height: 1.5;
 }
 
+.unit-barrier-card {
+  flex: 0 0 auto;
+  margin: 0 14px 9px;
+  padding: 10px;
+  border: 1px solid #dfe5ef;
+  border-radius: 10px;
+  background: linear-gradient(145deg, #f8faff 0%, #fff 68%);
+}
+
+.unit-barrier-card header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.unit-barrier-card header > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #3d4d6a;
+  font-size: calc(9px * var(--font-scale, 1));
+  font-weight: 700;
+}
+
+.unit-barrier-card header > span svg {
+  color: #315efb;
+}
+
+.unit-barrier-card header strong {
+  padding: 2px 6px;
+  border-radius: 8px;
+  color: #7d8799;
+  background: #eef1f5;
+  font-size: calc(7.5px * var(--font-scale, 1));
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.unit-barrier-card header strong.active {
+  color: #2450cf;
+  background: #e8efff;
+}
+
+.unit-barrier-card > p {
+  margin: 7px 0 8px;
+  color: #778397;
+  font-size: calc(8px * var(--font-scale, 1));
+  line-height: 1.5;
+}
+
+.unit-barrier-card > small {
+  display: block;
+  margin-top: 7px;
+  color: #9b7352;
+  font-size: calc(7.5px * var(--font-scale, 1));
+}
+
+.unit-barrier-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.unit-barrier-options button {
+  height: 25px;
+  max-width: 100%;
+  padding: 0 7px;
+  border: 1px solid #e1e6ee;
+  border-radius: 7px;
+  color: #647186;
+  background: white;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: calc(8px * var(--font-scale, 1));
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    color 120ms ease,
+    background 120ms ease;
+}
+
+.unit-barrier-options button:hover {
+  color: #3157c5;
+  border-color: #bdcaff;
+  background: #f7f9ff;
+}
+
+.unit-barrier-options button.active {
+  color: #294fbd;
+  border-color: #9db4ff;
+  background: #edf2ff;
+  box-shadow: inset 0 0 0 1px rgba(49, 94, 251, 0.08);
+}
+
+.unit-barrier-options button > i {
+  flex: 0 0 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.unit-barrier-options button > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.unit-barrier-options button > svg {
+  flex: 0 0 auto;
+  color: #315efb;
+}
+
 .unit-inline-list {
   flex: 1;
   min-height: 0;
@@ -3199,6 +3315,21 @@ textarea:focus-visible {
   text-overflow: ellipsis;
 }
 
+.lane-barrier-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 14px;
+  margin-right: 4px;
+  padding: 0 4px;
+  border-radius: 4px;
+  color: #294fbd;
+  background: #e8efff;
+  font-size: calc(6.5px * var(--font-scale, 1));
+  font-style: normal;
+  font-weight: 700;
+  vertical-align: 1px;
+}
+
 .lane-label small {
   color: #9ba4b3;
   font-size: calc(7.5px * var(--font-scale, 1));
@@ -3461,7 +3592,7 @@ textarea:focus-visible {
 
 .gantt-bar.repeat-instance {
   filter: saturate(0.92);
-  cursor: default;
+  cursor: grab;
 }
 
 .dependency-port {
@@ -3727,7 +3858,8 @@ textarea:focus-visible {
 }
 
 .gantt-bar.tiny .bar-resize-handle {
-  width: 2px;
+  width: 0;
+  pointer-events: none;
 }
 
 .bar-resize-handle.resize-left {

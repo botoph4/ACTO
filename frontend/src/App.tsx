@@ -130,6 +130,10 @@ function toSchedulingScenario(scenario: Scenario): Scenario {
     description: "",
     repeat_count: scenario.repeat_count,
     loop: scenario.loop,
+    barrier_lane_ids:
+      (scenario.barrier_lane_ids ?? []).length >= 2
+        ? scenario.barrier_lane_ids
+        : [],
     lanes: scenario.lanes,
     tasks: scenario.tasks,
   };
@@ -294,6 +298,7 @@ export default function App() {
       scenario?.id,
       scenario?.repeat_count,
       scenario?.loop,
+      scenario?.barrier_lane_ids,
       scenario?.lanes,
       scenario?.tasks,
     ],
@@ -709,6 +714,7 @@ export default function App() {
   const updateScheduledTaskLocally = (
     taskId: string,
     patch: { start?: number; duration?: number; lane?: string },
+    iteration?: number,
   ) => {
     setSchedule((current) => {
       if (!current) return current;
@@ -716,14 +722,26 @@ export default function App() {
         (task) => (task.template_id ?? task.id) === taskId,
       );
       if (!matching.length) return current;
+      const targets = iteration
+        ? matching.filter(
+            (task) => (task.iteration ?? 1) === iteration,
+          )
+        : matching;
       const first =
-        matching.find((task) => (task.iteration ?? 1) === 1) ??
+        targets.find((task) => (task.iteration ?? 1) === 1) ??
+        targets[0] ??
         matching[0];
       const delta =
         patch.start == null ? 0 : patch.start - first.start;
       const duration = patch.duration ?? first.duration;
       const nextTasks = current.scheduled_tasks.map((task) => {
         if ((task.template_id ?? task.id) !== taskId) return task;
+        if (
+          iteration &&
+          (task.iteration ?? 1) !== iteration
+        ) {
+          return task;
+        }
         const start = Math.max(0, task.start + delta);
         return {
           ...task,
@@ -747,12 +765,36 @@ export default function App() {
   const handleTaskTimeChange = (
     taskId: string,
     patch: { manual_start: number; duration: number },
+    iteration = 1,
   ) => {
-    updateTask(taskId, patch);
-    updateScheduledTaskLocally(taskId, {
-      start: patch.manual_start,
-      duration: patch.duration,
-    });
+    if (iteration > 1) {
+      updateScenario((current) => ({
+        ...current,
+        tasks: current.tasks.map((task) => {
+          if (task.id !== taskId) return task;
+          const manualStarts = [
+            ...(task.manual_starts ?? []).filter(
+              (item) => item.iteration !== iteration,
+            ),
+            {
+              iteration,
+              start: patch.manual_start,
+            },
+          ].sort((left, right) => left.iteration - right.iteration);
+          return { ...task, manual_starts: manualStarts };
+        }),
+      }));
+    } else {
+      updateTask(taskId, patch);
+    }
+    updateScheduledTaskLocally(
+      taskId,
+      {
+        start: patch.manual_start,
+        duration: patch.duration,
+      },
+      iteration > 1 ? iteration : undefined,
+    );
   };
 
   const moveTaskToGantt = (
@@ -915,6 +957,7 @@ export default function App() {
       locked_resources: [],
       notes: "",
       manual_start: null,
+      manual_starts: [],
       motion_type: "non_motion",
       motion_distance_mm: null,
       motion_velocity_mm_s: null,
@@ -961,6 +1004,7 @@ export default function App() {
       stop_after: [...source.stop_after],
       locked_resources: [...source.locked_resources],
       manual_start: null,
+      manual_starts: [],
     };
     const index = scenario.tasks.findIndex((task) => task.id === source.id);
     const tasks = [...scenario.tasks];
@@ -1039,11 +1083,43 @@ export default function App() {
         ),
       };
     });
-    updateScenario({ ...scenario, lanes: remaining, tasks });
+    updateScenario({
+      ...scenario,
+      lanes: remaining,
+      barrier_lane_ids: (scenario.barrier_lane_ids ?? []).filter(
+        (id) => id !== laneId,
+      ),
+      tasks,
+    });
     showToast(
       reassigned
         ? `执行单元已删除，${reassigned} 个动作已转移到 ${remaining[0].name}`
         : "执行单元已删除",
+      "info",
+    );
+  };
+
+  const toggleBarrierLane = (laneId: string) => {
+    if (!scenario) return;
+    const current = scenario.barrier_lane_ids ?? [];
+    const next = current.includes(laneId)
+      ? current.filter((id) => id !== laneId)
+      : [...current, laneId];
+    updateScenario((latest) => {
+      const latestIds = latest.barrier_lane_ids ?? [];
+      return {
+        ...latest,
+        barrier_lane_ids: latestIds.includes(laneId)
+          ? latestIds.filter((id) => id !== laneId)
+          : [...latestIds, laneId],
+      };
+    });
+    showToast(
+      next.length >= 2
+        ? `同步屏障已包含 ${next.length} 个执行单元，点击“重新优化”生效`
+        : next.length === 1
+        ? "请再选择至少 1 个执行单元组成同步屏障"
+        : "已取消同步屏障",
       "info",
     );
   };
@@ -1069,6 +1145,7 @@ export default function App() {
       repeat_count: 1,
       loop: null,
       ct_range: null,
+      barrier_lane_ids: [],
       tasks: [],
     });
     setWorksheets((current) => [...current, worksheet]);
@@ -1391,12 +1468,21 @@ export default function App() {
   };
 
   const clearManualMoves = () => {
-    if (!scenario.tasks.some((task) => task.manual_start != null)) return;
+    if (
+      !scenario.tasks.some(
+        (task) =>
+          task.manual_start != null ||
+          (task.manual_starts?.length ?? 0) > 0,
+      )
+    ) {
+      return;
+    }
     updateScenario({
       ...scenario,
       tasks: scenario.tasks.map((task) => ({
         ...task,
         manual_start: null,
+        manual_starts: [],
       })),
     });
     showToast("已清除全部手动调整，点击“重新优化”更新排程", "info");
@@ -1825,6 +1911,7 @@ export default function App() {
           onAddLane={addExecutionUnit}
           onUpdateLane={updateLane}
           onDeleteLane={deleteExecutionUnit}
+          onToggleBarrierLane={toggleBarrierLane}
           onSetLoopStart={setLoopStart}
           onSetLoopEnd={setLoopEnd}
         />

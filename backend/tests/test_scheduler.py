@@ -1,7 +1,7 @@
 import pytest
 
 from app.demo import DEMO_SCENARIO
-from app.models import Lane, LoopConfig, Scenario, Task
+from app.models import Lane, LoopConfig, ManualStart, Scenario, Task
 from app.scheduler import ScheduleValidationError, solve_schedule
 
 
@@ -231,6 +231,42 @@ def test_manual_start_applies_to_first_repeated_cycle():
     assert result.metrics.makespan == 7
 
 
+def test_manual_start_can_target_a_later_cycle():
+    scenario = Scenario(
+        id="manual-later-cycle",
+        name="manual-later-cycle",
+        repeat_count=2,
+        loop=LoopConfig(
+            start_task_id="task",
+            release_after_task_id="task",
+        ),
+        lanes=[
+            Lane(id="arm", name="Arm", short_name="A", color="#000000"),
+        ],
+        tasks=[
+            Task(
+                id="task",
+                name="Task",
+                lane="arm",
+                duration=1,
+                color="#111111",
+                manual_starts=[ManualStart(iteration=2, start=4)],
+            ),
+        ],
+    )
+
+    result = solve_schedule(scenario, time_limit_seconds=1)
+    by_iteration = {
+        item.iteration: item
+        for item in result.scheduled_tasks
+        if item.template_id == "task"
+    }
+
+    assert by_iteration[1].start == 0
+    assert by_iteration[2].start == 4
+    assert result.metrics.makespan == 5
+
+
 def test_repeated_scenario_reports_missing_loop_start_and_end():
     scenario = Scenario(
         id="missing-loop",
@@ -302,6 +338,97 @@ def test_deleted_loop_boundaries_use_short_diagnostics():
         "缺少循环开始",
         "缺少循环结束",
     ]
+
+
+def test_barrier_group_starts_together_and_waits_for_all_lanes():
+    scenario = Scenario(
+        id="barrier-cycle",
+        name="barrier-cycle",
+        repeat_count=2,
+        loop=LoopConfig(
+            start_task_id="a1",
+            release_after_task_id="a2",
+        ),
+        barrier_lane_ids=["lane_a", "lane_b"],
+        lanes=[
+            Lane(id="lane_a", name="A", short_name="A", color="#111111"),
+            Lane(id="lane_b", name="B", short_name="B", color="#222222"),
+        ],
+        tasks=[
+            Task(id="a1", name="A1", lane="lane_a", duration=1, color="#111111"),
+            Task(
+                id="a2",
+                name="A2",
+                lane="lane_a",
+                duration=2,
+                color="#111111",
+                dependencies=["a1"],
+            ),
+            Task(id="b1", name="B1", lane="lane_b", duration=1, color="#222222"),
+            Task(
+                id="b2",
+                name="B2",
+                lane="lane_b",
+                duration=1,
+                color="#222222",
+                dependencies=["b1"],
+            ),
+        ],
+    )
+
+    result = solve_schedule(scenario, time_limit_seconds=2)
+    by_key = {
+        (item.template_id, item.iteration): item
+        for item in result.scheduled_tasks
+    }
+
+    assert by_key[("a1", 1)].start == by_key[("b1", 1)].start
+    assert by_key[("a1", 2)].start == by_key[("b1", 2)].start
+    first_cycle_end = max(
+        item.end
+        for item in result.scheduled_tasks
+        if item.iteration == 1
+    )
+    assert by_key[("a1", 2)].start == first_cycle_end
+    assert by_key[("b1", 2)].start == first_cycle_end
+
+
+def test_single_lane_barrier_selection_has_no_effect():
+    scenario = Scenario(
+        id="single-barrier",
+        name="single-barrier",
+        barrier_lane_ids=["lane"],
+        lanes=[
+            Lane(id="lane", name="Lane", short_name="L", color="#111111"),
+        ],
+        tasks=[
+            Task(id="task", name="Task", lane="lane", duration=1, color="#111111"),
+        ],
+    )
+
+    result = solve_schedule(scenario, time_limit_seconds=1)
+
+    assert result.scheduled_tasks[0].start == 0
+    assert result.scheduled_tasks[0].end == 1
+
+
+def test_barrier_rejects_unknown_lane():
+    scenario = Scenario(
+        id="bad-barrier",
+        name="bad-barrier",
+        barrier_lane_ids=["lane_a", "missing"],
+        lanes=[
+            Lane(id="lane_a", name="A", short_name="A", color="#111111"),
+        ],
+        tasks=[
+            Task(id="task", name="Task", lane="lane_a", duration=1, color="#111111"),
+        ],
+    )
+
+    with pytest.raises(ScheduleValidationError) as error:
+        solve_schedule(scenario, time_limit_seconds=1)
+
+    assert error.value.diagnostics[0].title == "同步屏障执行单元不存在"
 
 
 def test_legacy_stop_after_is_merged_into_dependencies():

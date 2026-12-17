@@ -6,6 +6,11 @@ export type Lane = {
   description: string;
 };
 
+export type ManualStart = {
+  iteration: number;
+  start: number;
+};
+
 export type Task = {
   id: string;
   name: string;
@@ -19,6 +24,7 @@ export type Task = {
   locked_resources: string[];
   notes: string;
   manual_start?: number | null;
+  manual_starts?: ManualStart[];
   motion_type?: "motion" | "non_motion";
   motion_distance_mm?: number | null;
   motion_velocity_mm_s?: number | null;
@@ -46,6 +52,7 @@ export type Scenario = {
   repeat_count?: number;
   loop?: LoopConfig | null;
   ct_range?: CtRange | null;
+  barrier_lane_ids?: string[];
   lanes: Lane[];
   tasks: Task[];
 };

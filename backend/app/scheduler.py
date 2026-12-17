@@ -15,6 +15,7 @@ from .models import (
     ScheduledTask,
     ScheduleMetrics,
     ScheduleResponse,
+    Task,
 )
 
 TIME_UNITS_PER_SECOND = 10
@@ -76,6 +77,22 @@ def _validate(scenario: Scenario) -> list[Diagnostic]:
                 level="error",
                 title="执行单元 ID 重复",
                 detail="执行单元 ID 必须唯一。",
+            )
+        )
+    unknown_barrier_lanes = [
+        lane_id
+        for lane_id in scenario.barrier_lane_ids
+        if lane_id not in lane_set
+    ]
+    if unknown_barrier_lanes:
+        errors.append(
+            Diagnostic(
+                level="error",
+                title="同步屏障执行单元不存在",
+                detail=(
+                    "同步屏障引用了不存在的执行单元："
+                    f"{', '.join(unknown_barrier_lanes)}。"
+                ),
             )
         )
 
@@ -192,6 +209,44 @@ def _validate(scenario: Scenario) -> list[Diagnostic]:
             )
         )
     return errors
+
+
+def _active_barrier_lane_ids(scenario: Scenario) -> set[str]:
+    lane_ids = set(scenario.barrier_lane_ids)
+    return lane_ids if len(lane_ids) >= 2 else set()
+
+
+def _barrier_first_task_ids(
+    scenario: Scenario,
+    lane_ids: set[str],
+) -> list[str]:
+    result: list[str] = []
+    for lane in scenario.lanes:
+        if lane.id not in lane_ids:
+            continue
+        lane_tasks = [
+            task for task in scenario.tasks if task.lane == lane.id
+        ]
+        if not lane_tasks:
+            continue
+        lane_task_ids = {task.id for task in lane_tasks}
+        roots = [
+            task
+            for task in lane_tasks
+            if not any(
+                dependency in lane_task_ids
+                for dependency in task.dependencies
+            )
+        ]
+        result.append((roots or lane_tasks)[0].id)
+    return result
+
+
+def _task_manual_start(task: Task, iteration: int) -> float | None:
+    for override in reversed(task.manual_starts):
+        if override.iteration == iteration:
+            return override.start
+    return task.manual_start if iteration == 1 else None
 
 
 def _resource_predecessors(
@@ -410,11 +465,21 @@ def _expand_cycles(
     )
     expanded = []
     metadata: dict[str, tuple[str, int]] = {}
+    barrier_lane_ids = _active_barrier_lane_ids(scenario)
 
     def instance_id(task_id: str, iteration: int) -> str:
         return f"{task_id}__iter_{iteration}"
 
     for iteration in range(1, scenario.repeat_count + 1):
+        previous_barrier_dependencies = (
+            [
+                f"{task.id}__iter_{iteration - 1}"
+                for task in scenario.tasks
+                if task.lane in barrier_lane_ids
+            ]
+            if iteration > 1 and barrier_lane_ids
+            else []
+        )
         for task in scenario.tasks:
             task_id = instance_id(task.id, iteration)
             dependencies = [
@@ -427,6 +492,8 @@ def _expand_cycles(
                     dependencies.append(
                         instance_id(release_after_task_id, iteration - 1)
                     )
+                if task.lane in barrier_lane_ids:
+                    dependencies.extend(previous_barrier_dependencies)
             stop_after = [
                 instance_id(dep, iteration)
                 for dep in task.stop_after
@@ -437,7 +504,7 @@ def _expand_cycles(
                         "id": task_id,
                         "dependencies": list(dict.fromkeys(dependencies)),
                         "stop_after": list(dict.fromkeys(stop_after)),
-                        "manual_start": task.manual_start if iteration == 1 else None,
+                        "manual_start": _task_manual_start(task, iteration),
                     }
                 )
             )
@@ -451,6 +518,7 @@ def _expand_cycles(
             repeat_count=scenario.repeat_count,
             loop=scenario.loop,
             ct_range=scenario.ct_range,
+            barrier_lane_ids=scenario.barrier_lane_ids,
             tags=scenario.tags,
             lanes=scenario.lanes,
             tasks=expanded,
@@ -613,6 +681,30 @@ def solve_schedule(
         intervals_by_id[task.id] = interval
         for resource in set([task.lane, *task.locked_resources]):
             resource_intervals[resource].append(interval)
+
+    barrier_lane_ids = _active_barrier_lane_ids(scenario)
+    barrier_first_tasks = _barrier_first_task_ids(
+        scenario,
+        barrier_lane_ids,
+    )
+    if len(barrier_first_tasks) >= 2:
+        effective_by_iteration = {
+            (template_id, iteration): task_id
+            for task_id, (template_id, iteration) in instance_metadata.items()
+        }
+        for iteration in range(1, scenario.repeat_count + 1):
+            effective_first_tasks = [
+                effective_by_iteration.get((task_id, iteration))
+                for task_id in barrier_first_tasks
+            ]
+            existing_first_tasks = [
+                task_id for task_id in effective_first_tasks if task_id
+            ]
+            if len(existing_first_tasks) < 2:
+                continue
+            anchor = starts[existing_first_tasks[0]]
+            for task_id in existing_first_tasks[1:]:
+                model.Add(starts[task_id] == anchor)
 
     for task in effective_scenario.tasks:
         dependency_delay = (
