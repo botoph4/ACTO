@@ -37,6 +37,7 @@ const EXPORT_HEADER_HEIGHT = 110;
 const MIN_BAR_WIDTH = 8;
 const BAR_GAP = 8;
 const DEPENDENCY_PORT_SIZE = 14;
+const MIN_AUTO_FIT_SCALE = 72;
 
 type GanttExportFormat = "png" | "svg" | "pdf";
 
@@ -552,7 +553,12 @@ export default function GanttChart({
       return;
     }
     const fit = (viewportWidth - LABEL_WIDTH - 32) / totalTime;
-    setScale(Math.round(clamp(fit, 2, 60)));
+    setScale(
+      Math.max(
+        MIN_AUTO_FIT_SCALE,
+        Math.round(clamp(fit, 2, 96)),
+      ),
+    );
     hasFitted.current = true;
     lastFitRepeatCount.current = repeatCount;
   }, [schedule, totalTime, viewportWidth, dragState, repeatCount]);
@@ -561,7 +567,12 @@ export default function GanttChart({
     if (!scrollRef.current) return;
     const fit =
       (scrollRef.current.clientWidth - LABEL_WIDTH - 32) / Math.max(1, totalTime);
-    setScale(Math.round(clamp(fit, 2, 96)));
+    setScale(
+      Math.max(
+        MIN_AUTO_FIT_SCALE,
+        Math.round(clamp(fit, 2, 96)),
+      ),
+    );
   };
 
   const changeScale = (direction: number) => {
@@ -1140,9 +1151,9 @@ export default function GanttChart({
         const y = bodyTop + layout.top + barTop;
         const tiny = barWidth < 30;
         const compact = barWidth < 86;
-        const padding = tiny ? 2 : compact ? 4 : 7;
-        const fontSize = tiny ? 7.5 : compact ? 8.4 : 8.8;
-        const lineHeight = fontSize * 1.28;
+        const padding = tiny ? 1 : compact ? 3 : 7;
+        const fontSize = tiny ? 6.4 : compact ? 7.3 : 8.8;
+        const lineHeight = fontSize * (compact ? 1.14 : 1.28);
         const code = taskCodes.get(task.id) ?? "—";
         const manual =
           manualStartForIteration(task, item.repeatIndex + 1) != null;
@@ -1158,7 +1169,7 @@ export default function GanttChart({
         const maxNameLines = Math.max(
           1,
           Math.floor(
-            (barHeight - (compact ? 19 : 27)) / lineHeight,
+            (barHeight - (compact ? 22 : 27)) / lineHeight,
           ),
         );
         const nameLines = wrapSvgText(
@@ -1219,11 +1230,9 @@ export default function GanttChart({
             `<text x="${contentX.toFixed(2)}" y="${nameY.toFixed(2)}" font-family="${fontFamily}" font-size="${fontSize}" font-weight="600" fill="#ffffff">${escape(line)}</text>`,
           );
         });
-        if (!compact) {
-          push(
-            `<text x="${(actionWidth + delayWidth - 7).toFixed(2)}" y="${(barHeight - 5).toFixed(2)}" text-anchor="end" font-family="${monoFamily}" font-size="9.5" font-weight="700" fill="#ffffff">${item.duration.toFixed(1)}s</text>`,
-          );
-        }
+        push(
+          `<text x="${(actionWidth + delayWidth - (tiny ? 2 : compact ? 4 : 7)).toFixed(2)}" y="${(barHeight - (tiny ? 2 : compact ? 3 : 5)).toFixed(2)}" text-anchor="end" font-family="${monoFamily}" font-size="${tiny ? 6.2 : compact ? 7.4 : 9.5}" font-weight="700" fill="#ffffff">${item.duration.toFixed(1)}s</text>`,
+        );
         if (item.critical) {
           push(
             `<rect x="${(delayWidth + 5).toFixed(2)}" y="${(barHeight - 4).toFixed(2)}" width="${Math.max(2, actionWidth - 10).toFixed(2)}" height="2" rx="1" fill="#fff6e1" opacity="0.86"/>`,
@@ -2191,11 +2200,9 @@ export default function GanttChart({
                                 {task.name}
                               </span>
                             </span>
-                            {!compact && (
-                              <span className="bar-duration">
-                                {displayDuration.toFixed(1)}s
-                              </span>
-                            )}
+                            <span className="bar-duration">
+                              {displayDuration.toFixed(1)}s
+                            </span>
                             {item.critical && (
                               <span
                                 className="critical-rail"
