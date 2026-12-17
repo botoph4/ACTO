@@ -396,7 +396,7 @@ def test_barrier_group_starts_together_and_waits_for_all_lanes():
     assert by_key[("b1", 2)].start == first_cycle_end
 
 
-def test_barrier_step_overrides_conflicting_cross_lane_dependency():
+def test_barrier_preserves_conflicting_cross_lane_dependency():
     scenario = Scenario(
         id="barrier-overrides-chain",
         name="barrier-overrides-chain",
@@ -437,7 +437,57 @@ def test_barrier_step_overrides_conflicting_cross_lane_dependency():
     result = solve_schedule(scenario, time_limit_seconds=1)
     by_id = {item.template_id: item for item in result.scheduled_tasks}
 
+    assert by_id["a1"].start == 0
+    assert by_id["b1"].start == 1
+    assert by_id["a2"].start == by_id["b2"].start == 3
+    assert result.metrics.makespan == 4
+
+
+def test_barrier_preserves_prerequisite_from_unselected_lane():
+    scenario = Scenario(
+        id="barrier-external-prerequisite",
+        name="barrier-external-prerequisite",
+        barrier_lane_ids=["lane_a", "lane_b"],
+        lanes=[
+            Lane(id="lane_a", name="A", short_name="A", color="#111111"),
+            Lane(id="lane_b", name="B", short_name="B", color="#222222"),
+            Lane(id="lane_c", name="C", short_name="C", color="#333333"),
+        ],
+        tasks=[
+            Task(id="a1", name="A1", lane="lane_a", duration=1, color="#111111"),
+            Task(
+                id="a2",
+                name="A2",
+                lane="lane_a",
+                duration=1,
+                color="#111111",
+                dependencies=["a1", "c1"],
+            ),
+            Task(id="b1", name="B1", lane="lane_b", duration=1, color="#222222"),
+            Task(
+                id="b2",
+                name="B2",
+                lane="lane_b",
+                duration=1,
+                color="#222222",
+                dependencies=["b1"],
+            ),
+            Task(
+                id="c1",
+                name="C1",
+                lane="lane_c",
+                duration=1,
+                color="#333333",
+                dependencies=["a1"],
+            ),
+        ],
+    )
+
+    result = solve_schedule(scenario, time_limit_seconds=1)
+    by_id = {item.template_id: item for item in result.scheduled_tasks}
+
     assert by_id["a1"].start == by_id["b1"].start == 0
+    assert by_id["c1"].start == 1
     assert by_id["a2"].start == by_id["b2"].start == 2
     assert result.metrics.makespan == 3
 

@@ -476,7 +476,7 @@ export default function TaskSidebar({
               </strong>
             </header>
             <p>
-              按动作步骤同步：所选执行单元的当前动作同时开始，全部完成后才共同进入下一动作；组内原跨单元依赖由屏障步骤接管。
+              前置依赖始终保留；屏障仅在依赖允许的步骤上同步：所选执行单元的当前动作同时开始，全部完成后才共同进入下一动作。
             </p>
             <div
               className="unit-barrier-options"
