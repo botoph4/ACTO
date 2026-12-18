@@ -3553,7 +3553,7 @@ textarea:focus-visible {
 }
 
 .gantt-bar {
-  --compact-font-scale: min(var(--font-scale, 1), 1);
+  --bar-font-scale: min(var(--font-scale, 1), 1);
   position: absolute;
   top: 12px;
   height: 52px;
@@ -3709,21 +3709,21 @@ textarea:focus-visible {
   z-index: 1;
   height: 100%;
   min-width: 0;
-  padding: 6px 7px 5px;
+  padding: 6px 7px 14px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 3px;
+  gap: 2px;
 }
 
 .gantt-bar.compact .bar-content {
-  padding: 4px 3px 11px;
-  gap: 1px;
+  padding: 4px 4px 13px;
+  gap: 2px;
 }
 
 .gantt-bar.tiny .bar-content {
-  padding: 3px 1px 9px;
-  gap: 0;
+  padding: 3px 1px 11px;
+  gap: 1px;
 }
 
 .gantt-bar:not(.compact) .bar-content {
@@ -3734,7 +3734,7 @@ textarea:focus-visible {
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
-  font: 700 calc(8px * var(--font-scale, 1))/1 "DM Mono", monospace;
+  font: 700 calc(7.6px * var(--bar-font-scale))/1.1 "DM Mono", monospace;
   letter-spacing: -0.2px;
   text-shadow: 0 1px 2px rgba(20, 30, 50, 0.2);
 }
@@ -3772,39 +3772,18 @@ textarea:focus-visible {
   display: none;
 }
 
-.gantt-bar.compact .bar-code {
-  font-size: calc(6.7px * var(--compact-font-scale));
-}
-
-.gantt-bar.tiny .bar-code {
-  font-size: calc(6.2px * var(--compact-font-scale));
-  line-height: 1;
-}
-
 .bar-name {
   min-width: 0;
   max-width: 100%;
   color: white;
-  font-size: calc(8.6px * var(--font-scale, 1));
+  font-size: calc(8.8px * var(--bar-font-scale));
   font-weight: 600;
-  line-height: 1.28;
+  line-height: 1.22;
   white-space: normal;
   overflow-wrap: anywhere;
   word-break: break-word;
   text-align: left;
   text-shadow: 0 1px 2px rgba(20, 30, 50, 0.26);
-}
-
-.gantt-bar.compact .bar-name {
-  font-size: calc(7.3px * var(--compact-font-scale));
-  line-height: 1.14;
-  letter-spacing: -0.1px;
-}
-
-.gantt-bar.tiny .bar-name {
-  font-size: calc(6.4px * var(--compact-font-scale));
-  line-height: 1.12;
-  letter-spacing: -0.2px;
 }
 
 .gantt-bar.tiny .critical-rail {
@@ -3875,7 +3854,7 @@ textarea:focus-visible {
   right: 8px;
   bottom: 4px;
   color: rgba(255, 255, 255, 0.96);
-  font: 700 calc(9.5px * var(--font-scale, 1))/1 "DM Mono", monospace;
+  font: 700 calc(8.4px * var(--bar-font-scale))/1 "DM Mono", monospace;
   letter-spacing: 0.1px;
   text-shadow: 0 1px 3px rgba(20, 30, 50, 0.38);
 }
@@ -3883,14 +3862,12 @@ textarea:focus-visible {
 .gantt-bar.compact .bar-duration {
   right: 4px;
   bottom: 2px;
-  font-size: calc(7.4px * var(--compact-font-scale));
   letter-spacing: 0;
 }
 
 .gantt-bar.tiny .bar-duration {
   right: 2px;
   bottom: 1px;
-  font-size: calc(6.2px * var(--compact-font-scale));
 }
 
 .critical-rail {

@@ -37,7 +37,7 @@ const EXPORT_HEADER_HEIGHT = 110;
 const MIN_BAR_WIDTH = 8;
 const BAR_GAP = 8;
 const DEPENDENCY_PORT_SIZE = 14;
-const MIN_AUTO_FIT_SCALE = 72;
+const MIN_AUTO_FIT_SCALE = 104;
 
 type GanttExportFormat = "png" | "svg" | "pdf";
 
@@ -1151,9 +1151,9 @@ export default function GanttChart({
         const y = bodyTop + layout.top + barTop;
         const tiny = barWidth < 30;
         const compact = barWidth < 86;
-        const padding = tiny ? 1 : compact ? 3 : 7;
-        const fontSize = tiny ? 6.4 : compact ? 7.3 : 8.8;
-        const lineHeight = fontSize * (compact ? 1.14 : 1.28);
+        const padding = tiny ? 2 : compact ? 4 : 7;
+        const fontSize = 8.8;
+        const lineHeight = fontSize * 1.22;
         const code = taskCodes.get(task.id) ?? "—";
         const manual =
           manualStartForIteration(task, item.repeatIndex + 1) != null;
@@ -1169,7 +1169,7 @@ export default function GanttChart({
         const maxNameLines = Math.max(
           1,
           Math.floor(
-            (barHeight - (compact ? 22 : 27)) / lineHeight,
+            (barHeight - (compact ? 23 : 27)) / lineHeight,
           ),
         );
         const nameLines = wrapSvgText(
@@ -1180,7 +1180,7 @@ export default function GanttChart({
         );
         const codeWidth = measureSvgText(
           `${code}${item.repeatIndex > 0 ? `·${item.repeatIndex + 1}` : ""}`,
-          tiny ? 5.2 : compact ? 7 : 8,
+          7.5,
         );
 
         push(
@@ -1211,7 +1211,7 @@ export default function GanttChart({
           }
         }
         push(
-          `<text x="${contentX.toFixed(2)}" y="${(tiny ? 10 : 12).toFixed(2)}" font-family="${monoFamily}" font-size="${tiny ? 6.5 : compact ? 7.7 : 8.2}" font-weight="700" fill="#ffffff">${escape(code)}${item.repeatIndex > 0 ? `<tspan fill="#ffffff" opacity="0.72">·${item.repeatIndex + 1}</tspan>` : ""}</text>`,
+          `<text x="${contentX.toFixed(2)}" y="${(tiny ? 10 : 12).toFixed(2)}" font-family="${monoFamily}" font-size="7.6" font-weight="700" fill="#ffffff">${escape(code)}${item.repeatIndex > 0 ? `<tspan fill="#ffffff" opacity="0.72">·${item.repeatIndex + 1}</tspan>` : ""}</text>`,
         );
         if (!tiny && (isLoopStart || isLoopEnd)) {
           const roleX = contentX + codeWidth + 3;
@@ -1224,14 +1224,14 @@ export default function GanttChart({
           );
         }
         nameLines.forEach((line, index) => {
-          const nameY = (tiny ? 18 : 23) + index * lineHeight;
+          const nameY = (tiny ? 18 : 22) + index * lineHeight;
           if (nameY > barHeight - 3) return;
           push(
             `<text x="${contentX.toFixed(2)}" y="${nameY.toFixed(2)}" font-family="${fontFamily}" font-size="${fontSize}" font-weight="600" fill="#ffffff">${escape(line)}</text>`,
           );
         });
         push(
-          `<text x="${(actionWidth + delayWidth - (tiny ? 2 : compact ? 4 : 7)).toFixed(2)}" y="${(barHeight - (tiny ? 2 : compact ? 3 : 5)).toFixed(2)}" text-anchor="end" font-family="${monoFamily}" font-size="${tiny ? 6.2 : compact ? 7.4 : 9.5}" font-weight="700" fill="#ffffff">${item.duration.toFixed(1)}s</text>`,
+          `<text x="${(actionWidth + delayWidth - (tiny ? 2 : compact ? 4 : 7)).toFixed(2)}" y="${(barHeight - (tiny ? 2 : compact ? 3 : 5)).toFixed(2)}" text-anchor="end" font-family="${monoFamily}" font-size="8.4" font-weight="700" fill="#ffffff">${item.duration.toFixed(1)}s</text>`,
         );
         if (item.critical) {
           push(
