@@ -45,6 +45,7 @@ const BAR_DURATION_FONT_SIZE = 11.2;
 
 type BarLayout = {
   width: number;
+  barTop: number;
   callout?: {
     width: number;
     slot: number;
@@ -440,7 +441,7 @@ export default function GanttChart({
       const delayWidth = dependencyDelaySeconds(task) * scale;
       const visualWidth =
         Math.max(MIN_BAR_WIDTH, width - BAR_GAP) + delayWidth;
-      const layout: BarLayout = { width };
+      const layout: BarLayout = { width, barTop: 0 };
       layouts.set(item.instanceId, layout);
       const code = taskCodes.get(task.id) ?? "—";
       const codeLabel =
@@ -489,6 +490,8 @@ export default function GanttChart({
             width: candidate.width,
             slot,
           };
+          layout.barTop =
+            28 + slot * LABEL_SLOT_HEIGHT;
         }
       }
       slotCounts.set(laneId, slotEnds.length);
@@ -512,16 +515,11 @@ export default function GanttChart({
         (instance) => instance.lane === lane.id,
       );
       const labelSlots = labelSlotsByLane.get(lane.id) ?? 0;
-      const aboveSlots = labelSlots;
       const barTop =
         labelSlots > 0
-          ? aboveSlots * LABEL_SLOT_HEIGHT + 4
+          ? labelSlots * LABEL_SLOT_HEIGHT + 4
           : 8;
       const height = barTop + BAR_HEIGHT + 8;
-      const labelPaddingTop = Math.max(
-        0,
-        2 * barTop + BAR_HEIGHT - height,
-      );
       const layout = {
         lane,
         instances: laneInstances,
@@ -529,9 +527,6 @@ export default function GanttChart({
         height,
         barTop,
         labelSlots,
-        aboveSlots,
-        labelPaddingTop,
-        barCenterY: top + barTop + BAR_HEIGHT / 2,
       };
       top += height;
       return layout;
@@ -890,8 +885,16 @@ export default function GanttChart({
                     : targetSchedule.start) -
                     dependencyDelaySeconds(target)) *
                   scale;
-                const y1 = sourceLane.barCenterY;
-                const y2 = targetLane.barCenterY;
+                const y1 =
+                  sourceLane.top +
+                  (barLayouts.get(sourceSchedule.instanceId)?.barTop ??
+                    sourceLane.barTop) +
+                  BAR_HEIGHT / 2;
+                const y2 =
+                  targetLane.top +
+                  (barLayouts.get(targetSchedule.instanceId)?.barTop ??
+                    targetLane.barTop) +
+                  BAR_HEIGHT / 2;
                 const bend = Math.max(
                   18,
                   Math.min(52, Math.abs(x2 - x1) / 2),
@@ -941,8 +944,16 @@ export default function GanttChart({
               (nextStartInstance.start -
                 dependencyDelaySeconds(startTask)) *
               scale;
-            const y1 = sourceLane.barCenterY;
-            const y2 = targetLane.barCenterY;
+            const y1 =
+              sourceLane.top +
+              (barLayouts.get(releaseInstance.instanceId)?.barTop ??
+                sourceLane.barTop) +
+              BAR_HEIGHT / 2;
+            const y2 =
+              targetLane.top +
+              (barLayouts.get(nextStartInstance.instanceId)?.barTop ??
+                targetLane.barTop) +
+              BAR_HEIGHT / 2;
             const bend = Math.max(
               18,
               Math.min(52, Math.abs(x2 - x1) / 2),
@@ -1187,7 +1198,7 @@ export default function GanttChart({
 
     for (const layout of laneLayouts) {
       const y = bodyTop + layout.top;
-      const centerY = y + layout.barTop + BAR_HEIGHT / 2;
+      const centerY = y + layout.height / 2;
       const laneTasks = scenario.tasks.filter(
         (task) => task.lane === layout.lane.id,
       );
@@ -1248,7 +1259,7 @@ export default function GanttChart({
         const visualLeft =
           (item.start - delaySeconds) * scale + BAR_GAP / 2;
         const actionWidth = Math.max(MIN_BAR_WIDTH, barWidth - BAR_GAP);
-        const barTop = layout.barTop;
+        const barTop = barLayout?.barTop ?? layout.barTop;
         const x = LABEL_WIDTH + visualLeft;
         const y = bodyTop + layout.top + barTop;
         const tiny = barWidth < 30;
@@ -1307,13 +1318,8 @@ export default function GanttChart({
           const calloutY =
             bodyTop +
             layout.top +
-            (callout.slot < layout.aboveSlots
-              ? 2 + callout.slot * LABEL_SLOT_HEIGHT
-              : layout.barTop +
-                BAR_HEIGHT +
-                4 +
-                (callout.slot - layout.aboveSlots) *
-                  LABEL_SLOT_HEIGHT);
+            2 +
+            callout.slot * LABEL_SLOT_HEIGHT;
           const calloutCode =
             `${code}${item.repeatIndex > 0 ? `·${item.repeatIndex + 1}` : ""}`;
           const calloutCodeWidth = measureSvgText(
@@ -1984,9 +1990,7 @@ export default function GanttChart({
                 lane,
                 instances: laneInstances,
                 height,
-                barTop,
-                aboveSlots,
-                labelPaddingTop,
+                barTop: fallbackBarTop,
               }) => {
               const laneTemplateTasks = scenario.tasks.filter(
                 (task) => task.lane === lane.id,
@@ -2004,7 +2008,6 @@ export default function GanttChart({
                     }`}
                     style={{
                       height,
-                      paddingTop: labelPaddingTop,
                     }}
                     draggable
                     title="拖动调整执行单元行顺序"
@@ -2157,6 +2160,8 @@ export default function GanttChart({
                       const displayDuration =
                         preview?.duration ?? item.duration;
                       const barLayout = barLayouts.get(item.instanceId);
+                      const barTop =
+                        barLayout?.barTop || fallbackBarTop;
                       const width = barLayout?.width ?? MIN_BAR_WIDTH;
                       const delaySeconds = dependencyDelaySeconds(task);
                       const delayWidth = delaySeconds * scale;
@@ -2223,15 +2228,8 @@ export default function GanttChart({
                                 {
                                   left: calloutLeft,
                                   top:
-                                    callout.slot < aboveSlots
-                                      ? 2 +
-                                        callout.slot *
-                                          LABEL_SLOT_HEIGHT
-                                      : barTop +
-                                        BAR_HEIGHT +
-                                        4 +
-                                        (callout.slot - aboveSlots) *
-                                          LABEL_SLOT_HEIGHT,
+                                    2 +
+                                    callout.slot * LABEL_SLOT_HEIGHT,
                                   width: callout.width,
                                   "--bar-color": task.color,
                                 } as CSSProperties
