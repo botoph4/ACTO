@@ -512,8 +512,21 @@ export default function GanttChart({
         (instance) => instance.lane === lane.id,
       );
       const labelSlots = labelSlotsByLane.get(lane.id) ?? 0;
-      const barTop = 4 + labelSlots * LABEL_SLOT_HEIGHT;
-      const height = barTop + BAR_HEIGHT + 8;
+      const aboveSlots = Math.ceil(labelSlots / 2);
+      const belowSlots = labelSlots - aboveSlots;
+      const barTop =
+        labelSlots > 0
+          ? aboveSlots * LABEL_SLOT_HEIGHT + 4
+          : 8;
+      const belowHeight =
+        belowSlots > 0
+          ? 4 + belowSlots * LABEL_SLOT_HEIGHT
+          : 8;
+      const height = barTop + BAR_HEIGHT + belowHeight;
+      const labelPaddingTop = Math.max(
+        0,
+        2 * barTop + BAR_HEIGHT - height,
+      );
       const layout = {
         lane,
         instances: laneInstances,
@@ -521,6 +534,8 @@ export default function GanttChart({
         height,
         barTop,
         labelSlots,
+        aboveSlots,
+        labelPaddingTop,
         barCenterY: top + barTop + BAR_HEIGHT / 2,
       };
       top += height;
@@ -1297,8 +1312,13 @@ export default function GanttChart({
           const calloutY =
             bodyTop +
             layout.top +
-            2 +
-            callout.slot * LABEL_SLOT_HEIGHT;
+            (callout.slot < layout.aboveSlots
+              ? 2 + callout.slot * LABEL_SLOT_HEIGHT
+              : layout.barTop +
+                BAR_HEIGHT +
+                4 +
+                (callout.slot - layout.aboveSlots) *
+                  LABEL_SLOT_HEIGHT);
           const calloutCode =
             `${code}${item.repeatIndex > 0 ? `·${item.repeatIndex + 1}` : ""}`;
           const calloutCodeWidth = measureSvgText(
@@ -1970,7 +1990,8 @@ export default function GanttChart({
                 instances: laneInstances,
                 height,
                 barTop,
-                labelSlots,
+                aboveSlots,
+                labelPaddingTop,
               }) => {
               const laneTemplateTasks = scenario.tasks.filter(
                 (task) => task.lane === lane.id,
@@ -1988,7 +2009,7 @@ export default function GanttChart({
                     }`}
                     style={{
                       height,
-                      paddingTop: labelSlots * LABEL_SLOT_HEIGHT,
+                      paddingTop: labelPaddingTop,
                     }}
                     draggable
                     title="拖动调整执行单元行顺序"
@@ -2207,8 +2228,15 @@ export default function GanttChart({
                                 {
                                   left: calloutLeft,
                                   top:
-                                    2 +
-                                    callout.slot * LABEL_SLOT_HEIGHT,
+                                    callout.slot < aboveSlots
+                                      ? 2 +
+                                        callout.slot *
+                                          LABEL_SLOT_HEIGHT
+                                      : barTop +
+                                        BAR_HEIGHT +
+                                        4 +
+                                        (callout.slot - aboveSlots) *
+                                          LABEL_SLOT_HEIGHT,
                                   width: callout.width,
                                   "--bar-color": task.color,
                                 } as CSSProperties
