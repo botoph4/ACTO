@@ -902,6 +902,13 @@ def solve_schedule(
     effective_tasks_by_id = {
         task.id: task for task in effective_scenario.tasks
     }
+    task_set = {task.id for task in scenario.tasks}
+    mutex_pairs: set[tuple[str, str]] = set()
+    for task in scenario.tasks:
+        for mutex_task_id in task.mutex_task_ids:
+            if mutex_task_id not in task_set or mutex_task_id == task.id:
+                continue
+            mutex_pairs.add(tuple(sorted((task.id, mutex_task_id))))
     barrier_graph: dict[str, list[str]] = defaultdict(list)
     for dependency_task in effective_scenario.tasks:
         for predecessor in dict.fromkeys(
@@ -922,24 +929,39 @@ def solve_schedule(
             pending.extend(barrier_graph[current])
         return False
 
+    def can_start_together(left_id: str, right_id: str) -> bool:
+        left_task = effective_tasks_by_id[left_id]
+        right_task = effective_tasks_by_id[right_id]
+        left_resources = {left_task.lane, *left_task.locked_resources}
+        right_resources = {right_task.lane, *right_task.locked_resources}
+        if not left_resources.isdisjoint(right_resources):
+            return False
+        if not left_task.can_parallel or not right_task.can_parallel:
+            return False
+        if has_dependency_path(left_id, right_id) or has_dependency_path(
+            right_id, left_id
+        ):
+            return False
+        left_template_id, _ = instance_metadata[left_id]
+        right_template_id, _ = instance_metadata[right_id]
+        return (
+            tuple(sorted((left_template_id, right_template_id)))
+            not in mutex_pairs
+        )
+
     for wave in barrier_waves:
         if len(wave) < 2:
             continue
         anchor_id = wave[0]
-        anchor_task = effective_tasks_by_id[anchor_id]
-        anchor_resources = {
-            anchor_task.lane,
-            *anchor_task.locked_resources,
-        }
         anchor = starts[wave[0]]
+        synchronized_ids = [anchor_id]
         for task_id in wave[1:]:
-            task = effective_tasks_by_id[task_id]
-            task_resources = {task.lane, *task.locked_resources}
-            if not (
-                has_dependency_path(anchor_id, task_id)
-                or has_dependency_path(task_id, anchor_id)
-            ) and anchor_resources.isdisjoint(task_resources):
+            if all(
+                can_start_together(synchronized_id, task_id)
+                for synchronized_id in synchronized_ids
+            ):
                 model.Add(starts[task_id] == anchor)
+                synchronized_ids.append(task_id)
 
     for task in effective_scenario.tasks:
         dependency_delay = (
@@ -968,13 +990,6 @@ def solve_schedule(
     effective_by_template: dict[str, list[cp_model.IntervalVar]] = defaultdict(list)
     for task_id, (template_id, _) in instance_metadata.items():
         effective_by_template[template_id].append(intervals_by_id[task_id])
-    mutex_pairs: set[tuple[str, str]] = set()
-    task_set = {task.id for task in scenario.tasks}
-    for task in scenario.tasks:
-        for mutex_task_id in task.mutex_task_ids:
-            if mutex_task_id not in task_set or mutex_task_id == task.id:
-                continue
-            mutex_pairs.add(tuple(sorted((task.id, mutex_task_id))))
     for left_task_id, right_task_id in mutex_pairs:
         mutex_intervals = [
             *effective_by_template[left_task_id],

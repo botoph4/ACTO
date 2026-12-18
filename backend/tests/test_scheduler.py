@@ -601,6 +601,49 @@ def test_barrier_skips_simultaneous_start_for_locked_resource_conflict():
     assert result.metrics.makespan == 3
 
 
+def test_barrier_skips_simultaneous_start_for_mutex_conflict():
+    scenario = Scenario(
+        id="barrier-mutex-conflict",
+        name="barrier-mutex-conflict",
+        barrier_lane_ids=["lane_a", "lane_b"],
+        lanes=[
+            Lane(id="lane_a", name="A", short_name="A", color="#111111"),
+            Lane(id="lane_b", name="B", short_name="B", color="#222222"),
+        ],
+        tasks=[
+            Task(id="a1", name="A1", lane="lane_a", duration=1, color="#111111"),
+            Task(
+                id="a2",
+                name="A2",
+                lane="lane_a",
+                duration=1,
+                color="#111111",
+                dependencies=["a1"],
+            ),
+            Task(id="b1", name="B1", lane="lane_b", duration=1, color="#222222"),
+            Task(
+                id="b2",
+                name="B2",
+                lane="lane_b",
+                duration=1,
+                color="#222222",
+                dependencies=["b1"],
+                mutex_task_ids=["a2"],
+            ),
+        ],
+    )
+
+    result = solve_schedule(scenario, time_limit_seconds=1)
+    by_id = {item.template_id: item for item in result.scheduled_tasks}
+
+    assert by_id["a1"].start == by_id["b1"].start == 0
+    assert (
+        by_id["a2"].end <= by_id["b2"].start
+        or by_id["b2"].end <= by_id["a2"].start
+    )
+    assert result.metrics.makespan == 3
+
+
 def test_barrier_categories_synchronize_matching_actions():
     scenario = Scenario(
         id="category-barrier",
