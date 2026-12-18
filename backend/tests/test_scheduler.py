@@ -492,6 +492,115 @@ def test_barrier_preserves_prerequisite_from_unselected_lane():
     assert result.metrics.makespan == 3
 
 
+def test_barrier_categories_synchronize_matching_actions():
+    scenario = Scenario(
+        id="category-barrier",
+        name="category-barrier",
+        barrier_categories=["视觉识别", "机器人运动"],
+        lanes=[
+            Lane(id="lane_a", name="A", short_name="A", color="#111111"),
+            Lane(id="lane_b", name="B", short_name="B", color="#222222"),
+        ],
+        tasks=[
+            Task(
+                id="a1",
+                name="A1",
+                lane="lane_a",
+                duration=1,
+                color="#111111",
+                category="视觉识别",
+            ),
+            Task(
+                id="a2",
+                name="A2",
+                lane="lane_a",
+                duration=2,
+                color="#111111",
+                category="视觉识别",
+                dependencies=["a1"],
+            ),
+            Task(
+                id="b1",
+                name="B1",
+                lane="lane_b",
+                duration=1,
+                color="#222222",
+                category="机器人运动",
+            ),
+            Task(
+                id="b2",
+                name="B2",
+                lane="lane_b",
+                duration=1,
+                color="#222222",
+                category="机器人运动",
+                dependencies=["b1"],
+            ),
+        ],
+    )
+
+    result = solve_schedule(scenario, time_limit_seconds=1)
+    by_id = {item.template_id: item for item in result.scheduled_tasks}
+
+    assert by_id["a1"].start == by_id["b1"].start == 0
+    assert by_id["a2"].start == by_id["b2"].start == 1
+    assert result.metrics.makespan == 3
+
+
+def test_barrier_combines_execution_unit_and_category_members():
+    scenario = Scenario(
+        id="mixed-barrier",
+        name="mixed-barrier",
+        barrier_lane_ids=["lane_a"],
+        barrier_categories=["视觉识别"],
+        lanes=[
+            Lane(id="lane_a", name="A", short_name="A", color="#111111"),
+            Lane(id="lane_b", name="B", short_name="B", color="#222222"),
+        ],
+        tasks=[
+            Task(
+                id="a1",
+                name="A1",
+                lane="lane_a",
+                duration=1,
+                color="#111111",
+            ),
+            Task(
+                id="a2",
+                name="A2",
+                lane="lane_a",
+                duration=1,
+                color="#111111",
+                dependencies=["a1"],
+            ),
+            Task(
+                id="b1",
+                name="B1",
+                lane="lane_b",
+                duration=1,
+                color="#222222",
+                category="视觉识别",
+            ),
+            Task(
+                id="b2",
+                name="B2",
+                lane="lane_b",
+                duration=1,
+                color="#222222",
+                category="视觉识别",
+                dependencies=["b1"],
+            ),
+        ],
+    )
+
+    result = solve_schedule(scenario, time_limit_seconds=1)
+    by_id = {item.template_id: item for item in result.scheduled_tasks}
+
+    assert by_id["a1"].start == by_id["b1"].start == 0
+    assert by_id["a2"].start == by_id["b2"].start == 1
+    assert result.metrics.makespan == 2
+
+
 def test_single_lane_barrier_selection_has_no_effect():
     scenario = Scenario(
         id="single-barrier",

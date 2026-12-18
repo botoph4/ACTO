@@ -124,16 +124,18 @@ function cloneScenario(scenario: Scenario): Scenario {
 }
 
 function toSchedulingScenario(scenario: Scenario): Scenario {
+  const barrierLaneIds = scenario.barrier_lane_ids ?? [];
+  const barrierCategories = scenario.barrier_categories ?? [];
+  const barrierActive =
+    barrierLaneIds.length + barrierCategories.length >= 2;
   return {
     id: scenario.id,
     name: "",
     description: "",
     repeat_count: scenario.repeat_count,
     loop: scenario.loop,
-    barrier_lane_ids:
-      (scenario.barrier_lane_ids ?? []).length >= 2
-        ? scenario.barrier_lane_ids
-        : [],
+    barrier_lane_ids: barrierActive ? barrierLaneIds : [],
+    barrier_categories: barrierActive ? barrierCategories : [],
     lanes: scenario.lanes,
     tasks: scenario.tasks,
   };
@@ -299,6 +301,7 @@ export default function App() {
       scenario?.repeat_count,
       scenario?.loop,
       scenario?.barrier_lane_ids,
+      scenario?.barrier_categories,
       scenario?.lanes,
       scenario?.tasks,
     ],
@@ -1132,11 +1135,40 @@ export default function App() {
           : [...latestIds, laneId],
       };
     });
+    const categoryCount = (scenario.barrier_categories ?? []).length;
+    const totalMembers = next.length + categoryCount;
     showToast(
-      next.length >= 2
-        ? `同步屏障已包含 ${next.length} 个执行单元，点击“重新优化”生效`
-        : next.length === 1
-        ? "请再选择至少 1 个执行单元组成同步屏障"
+      totalMembers >= 2
+        ? `同步屏障已包含 ${totalMembers} 项成员，点击“重新优化”生效`
+        : totalMembers === 1
+        ? "请再选择至少 1 个执行单元或动作分类"
+        : "已取消同步屏障",
+      "info",
+    );
+  };
+
+  const toggleBarrierCategory = (category: string) => {
+    if (!scenario) return;
+    const current = scenario.barrier_categories ?? [];
+    const next = current.includes(category)
+      ? current.filter((item) => item !== category)
+      : [...current, category];
+    updateScenario((latest) => {
+      const latestCategories = latest.barrier_categories ?? [];
+      return {
+        ...latest,
+        barrier_categories: latestCategories.includes(category)
+          ? latestCategories.filter((item) => item !== category)
+          : [...latestCategories, category],
+      };
+    });
+    const laneCount = (scenario.barrier_lane_ids ?? []).length;
+    const totalMembers = laneCount + next.length;
+    showToast(
+      totalMembers >= 2
+        ? `同步屏障已包含 ${totalMembers} 项成员，点击“重新优化”生效`
+        : totalMembers === 1
+        ? "请再选择至少 1 个执行单元或动作分类"
         : "已取消同步屏障",
       "info",
     );
@@ -1164,6 +1196,7 @@ export default function App() {
       loop: null,
       ct_range: null,
       barrier_lane_ids: [],
+      barrier_categories: [],
       tasks: [],
     });
     setWorksheets((current) => [...current, worksheet]);
@@ -1931,6 +1964,7 @@ export default function App() {
           onDeleteLane={deleteExecutionUnit}
           onReorderLane={reorderExecutionUnit}
           onToggleBarrierLane={toggleBarrierLane}
+          onToggleBarrierCategory={toggleBarrierCategory}
           onSetLoopStart={setLoopStart}
           onSetLoopEnd={setLoopEnd}
         />

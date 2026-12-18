@@ -211,12 +211,6 @@ def _validate(scenario: Scenario) -> list[Diagnostic]:
     return errors
 
 
-def _active_barrier_lane_ids(scenario: Scenario) -> set[str]:
-    task_lane_ids = {task.lane for task in scenario.tasks}
-    lane_ids = set(scenario.barrier_lane_ids) & task_lane_ids
-    return lane_ids if len(lane_ids) >= 2 else set()
-
-
 def _topological_task_ids(scenario: Scenario) -> list[str]:
     task_ids = [task.id for task in scenario.tasks]
     task_set = set(task_ids)
@@ -242,26 +236,49 @@ def _topological_task_ids(scenario: Scenario) -> list[str]:
     return result
 
 
-def _barrier_lane_sequences(
-    scenario: Scenario,
-    lane_ids: set[str],
-) -> list[list[str]]:
+def _barrier_sequences(scenario: Scenario) -> list[list[str]]:
     order = _topological_task_ids(scenario)
     rank = {task_id: index for index, task_id in enumerate(order)}
     result: list[list[str]] = []
+    covered_task_ids: set[str] = set()
+    selected_lane_ids = set(scenario.barrier_lane_ids)
     for lane in scenario.lanes:
-        if lane.id not in lane_ids:
+        if lane.id not in selected_lane_ids:
             continue
         lane_tasks = [
-            task for task in scenario.tasks if task.lane == lane.id
+            task
+            for task in scenario.tasks
+            if task.lane == lane.id
+            and task.id not in covered_task_ids
         ]
         if not lane_tasks:
             continue
         lane_tasks.sort(
             key=lambda task: rank.get(task.id, len(order)),
         )
-        result.append([task.id for task in lane_tasks])
-    return result
+        sequence = [task.id for task in lane_tasks]
+        result.append(sequence)
+        covered_task_ids.update(sequence)
+    seen_categories: set[str] = set()
+    for category in scenario.barrier_categories:
+        if not category or category in seen_categories:
+            continue
+        seen_categories.add(category)
+        category_tasks = [
+            task
+            for task in scenario.tasks
+            if task.category == category
+            and task.id not in covered_task_ids
+        ]
+        if not category_tasks:
+            continue
+        category_tasks.sort(
+            key=lambda task: rank.get(task.id, len(order)),
+        )
+        sequence = [task.id for task in category_tasks]
+        result.append(sequence)
+        covered_task_ids.update(sequence)
+    return result if len(result) >= 2 else []
 
 
 def _barrier_task_dependencies(
@@ -540,13 +557,7 @@ def _empty_result(
 def _expand_cycles(
     scenario: Scenario,
 ) -> tuple[Scenario, dict[str, tuple[str, int]]]:
-    barrier_lane_ids = _active_barrier_lane_ids(scenario)
-    barrier_sequences = _barrier_lane_sequences(
-        scenario,
-        barrier_lane_ids,
-    )
-    if len(barrier_sequences) < 2:
-        barrier_sequences = []
+    barrier_sequences = _barrier_sequences(scenario)
     barrier_dependencies_by_task: dict[str, list[str]] = {}
     if barrier_sequences:
         barrier_dependencies_by_task = _barrier_task_dependencies(
@@ -652,6 +663,7 @@ def _expand_cycles(
             loop=scenario.loop,
             ct_range=scenario.ct_range,
             barrier_lane_ids=scenario.barrier_lane_ids,
+            barrier_categories=scenario.barrier_categories,
             tags=scenario.tags,
             lanes=scenario.lanes,
             tasks=expanded,
@@ -815,11 +827,7 @@ def solve_schedule(
         for resource in set([task.lane, *task.locked_resources]):
             resource_intervals[resource].append(interval)
 
-    barrier_lane_ids = _active_barrier_lane_ids(scenario)
-    barrier_sequences = _barrier_lane_sequences(
-        scenario,
-        barrier_lane_ids,
-    )
+    barrier_sequences = _barrier_sequences(scenario)
     if len(barrier_sequences) >= 2:
         effective_by_iteration = {
             (template_id, iteration): task_id

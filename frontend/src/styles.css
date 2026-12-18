@@ -1359,6 +1359,21 @@ textarea:focus-visible {
   font-size: calc(7.5px * var(--font-scale, 1));
 }
 
+.unit-barrier-kicker {
+  display: block;
+  margin: 7px 0 4px;
+  color: #8a94a6;
+  font-size: calc(7.2px * min(var(--font-scale, 1), 1.08));
+  font-weight: 700;
+  letter-spacing: 0.25px;
+}
+
+.unit-barrier-empty {
+  display: block;
+  color: #9ba4b4;
+  font-size: calc(8px * min(var(--font-scale, 1), 1.08));
+}
+
 .unit-barrier-options {
   display: flex;
   flex-wrap: wrap;

@@ -341,9 +341,11 @@ export default function GanttChart({
     scenario.loop?.start_task_id || null;
   const loopReleaseTaskId =
     scenario.loop?.release_after_task_id || null;
+  const barrierLaneIds = scenario.barrier_lane_ids ?? [];
+  const barrierCategories = scenario.barrier_categories ?? [];
   const activeBarrierLaneIds = new Set(
-    (scenario.barrier_lane_ids ?? []).length >= 2
-      ? scenario.barrier_lane_ids
+    barrierLaneIds.length + barrierCategories.length >= 2
+      ? barrierLaneIds
       : [],
   );
   const instances = useMemo<GanttInstance[]>(

@@ -53,6 +53,7 @@ export type Scenario = {
   loop?: LoopConfig | null;
   ct_range?: CtRange | null;
   barrier_lane_ids?: string[];
+  barrier_categories?: string[];
   lanes: Lane[];
   tasks: Task[];
 };

@@ -36,6 +36,7 @@ type Props = {
   onDeleteLane: (laneId: string) => void;
   onReorderLane: (sourceId: string, targetId: string) => void;
   onToggleBarrierLane: (laneId: string) => void;
+  onToggleBarrierCategory: (category: string) => void;
   onSetLoopStart: (taskId: string) => void;
   onSetLoopEnd: (taskId: string) => void;
 };
@@ -205,6 +206,7 @@ export default function TaskSidebar({
   onDeleteLane,
   onReorderLane,
   onToggleBarrierLane,
+  onToggleBarrierCategory,
   onSetLoopStart,
   onSetLoopEnd,
 }: Props) {
@@ -214,7 +216,24 @@ export default function TaskSidebar({
   const addTagInputRef = useRef<HTMLInputElement>(null);
   const tags = scenario.tags ?? [];
   const barrierLaneIds = scenario.barrier_lane_ids ?? [];
-  const barrierActive = barrierLaneIds.length >= 2;
+  const barrierCategories = Array.from(
+    scenario.tasks.reduce((result, task) => {
+      const category = task.category.trim();
+      if (category && !result.has(category)) {
+        result.set(category, task.color);
+      }
+      return result;
+    }, new Map<string, string>()),
+  );
+  const availableBarrierCategoryIds = new Set(
+    barrierCategories.map(([category]) => category),
+  );
+  const barrierCategoryIds = (scenario.barrier_categories ?? []).filter(
+    (category) => availableBarrierCategoryIds.has(category),
+  );
+  const barrierMemberCount =
+    barrierLaneIds.length + barrierCategoryIds.length;
+  const barrierActive = barrierMemberCount >= 2;
   const laneMap = new Map(scenario.lanes.map((lane) => [lane.id, lane]));
   const query = search.trim().toLowerCase();
   const filtered = query
@@ -473,14 +492,15 @@ export default function TaskSidebar({
                 并发屏障
               </span>
               <strong className={barrierActive ? "active" : ""}>
-                {barrierActive
-                  ? `${barrierLaneIds.length} 个执行单元`
+                {barrierMemberCount > 0
+                  ? `${barrierMemberCount} 项成员`
                   : "未启用"}
               </strong>
             </header>
             <p>
-              前置依赖始终保留；屏障仅在依赖允许的步骤上同步：所选执行单元的当前动作同时开始，全部完成后才共同进入下一动作。
+              前置依赖始终保留；屏障仅在依赖允许的步骤上同步。可选择一个或多个执行单元、动作分类组成屏障成员。
             </p>
+            <span className="unit-barrier-kicker">执行单元</span>
             <div
               className="unit-barrier-options"
               role="group"
@@ -504,8 +524,36 @@ export default function TaskSidebar({
                 );
               })}
             </div>
-            {barrierLaneIds.length === 1 && (
-              <small>再选择 1 个执行单元即可启用屏障。</small>
+            <span className="unit-barrier-kicker">动作分类</span>
+            {barrierCategories.length > 0 ? (
+              <div
+                className="unit-barrier-options"
+                role="group"
+                aria-label="选择并发屏障动作分类"
+              >
+                {barrierCategories.map(([category, color]) => {
+                  const selected = barrierCategoryIds.includes(category);
+                  return (
+                    <button
+                      type="button"
+                      key={category}
+                      className={selected ? "active" : ""}
+                      aria-pressed={selected}
+                      onClick={() => onToggleBarrierCategory(category)}
+                      title={`${selected ? "从同步屏障移除" : "加入同步屏障"}：${category}`}
+                    >
+                      <i style={{ background: color }} />
+                      <span>{category}</span>
+                      {selected && <Check size={10} />}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <span className="unit-barrier-empty">暂无可选动作分类</span>
+            )}
+            {barrierMemberCount === 1 && (
+              <small>再选择至少 1 个执行单元或动作分类即可启用屏障。</small>
             )}
           </section>
           <div className="unit-inline-list">

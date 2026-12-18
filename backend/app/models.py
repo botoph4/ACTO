@@ -114,6 +114,7 @@ class Scenario(BaseModel):
     loop: LoopConfig | None = None
     ct_range: CtRange | None = None
     barrier_lane_ids: list[str] = Field(default_factory=list, max_length=64)
+    barrier_categories: list[str] = Field(default_factory=list, max_length=80)
     lanes: list[Lane]
     tasks: list[Task]
 
