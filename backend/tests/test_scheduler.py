@@ -439,7 +439,8 @@ def test_barrier_preserves_conflicting_cross_lane_dependency():
 
     assert by_id["a1"].start == 0
     assert by_id["b1"].start == 1
-    assert by_id["a2"].start == by_id["b2"].start == 3
+    assert by_id["a2"].start == 1
+    assert by_id["b2"].start == 3
     assert result.metrics.makespan == 4
 
 
