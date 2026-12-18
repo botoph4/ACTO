@@ -437,6 +437,9 @@ export default function GanttChart({
       const start = preview?.start ?? item.start;
       const duration = preview?.duration ?? item.duration;
       const width = Math.max(MIN_BAR_WIDTH, duration * scale);
+      const delayWidth = dependencyDelaySeconds(task) * scale;
+      const visualWidth =
+        Math.max(MIN_BAR_WIDTH, width - BAR_GAP) + delayWidth;
       const layout: BarLayout = { width };
       layouts.set(item.instanceId, layout);
       const code = taskCodes.get(task.id) ?? "—";
@@ -444,11 +447,15 @@ export default function GanttChart({
         item.repeatIndex > 0
           ? `${code}·${item.repeatIndex + 1}`
           : code;
-      const calloutWidth =
+      const naturalCalloutWidth =
         Math.ceil(
           measureSvgText(codeLabel, LABEL_CODE_FONT_SIZE) +
             measureSvgText(task.name, LABEL_NAME_FONT_SIZE),
         ) + 26;
+      const calloutWidth = Math.max(
+        naturalCalloutWidth,
+        visualWidth,
+      );
       const left =
         (start - dependencyDelaySeconds(task)) * scale +
         BAR_GAP / 2;
@@ -505,8 +512,8 @@ export default function GanttChart({
         (instance) => instance.lane === lane.id,
       );
       const labelSlots = labelSlotsByLane.get(lane.id) ?? 0;
-      const barTop = 12 + labelSlots * LABEL_SLOT_HEIGHT;
-      const height = barTop + BAR_HEIGHT + 12;
+      const barTop = 4 + labelSlots * LABEL_SLOT_HEIGHT;
+      const height = barTop + BAR_HEIGHT + 8;
       const layout = {
         lane,
         instances: laneInstances,
@@ -1290,7 +1297,7 @@ export default function GanttChart({
           const calloutY =
             bodyTop +
             layout.top +
-            4 +
+            2 +
             callout.slot * LABEL_SLOT_HEIGHT;
           const calloutCode =
             `${code}${item.repeatIndex > 0 ? `·${item.repeatIndex + 1}` : ""}`;
@@ -2200,7 +2207,7 @@ export default function GanttChart({
                                 {
                                   left: calloutLeft,
                                   top:
-                                    4 +
+                                    2 +
                                     callout.slot * LABEL_SLOT_HEIGHT,
                                   width: callout.width,
                                   "--bar-color": task.color,
