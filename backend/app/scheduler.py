@@ -364,28 +364,61 @@ def _apply_barrier_waves(
 ) -> tuple[Scenario, list[list[str]]]:
     if not wave_groups:
         return effective_scenario, []
-    additional_dependencies: dict[str, list[str]] = defaultdict(list)
+    task_by_id = {task.id: task for task in effective_scenario.tasks}
+    dependencies = {
+        task.id: list(
+            dict.fromkeys(task.dependencies + task.stop_after)
+        )
+        for task in effective_scenario.tasks
+    }
+
+    def has_cycle() -> bool:
+        graph: dict[str, set[str]] = {
+            task.id: set() for task in effective_scenario.tasks
+        }
+        indegree = {task.id: 0 for task in effective_scenario.tasks}
+        for task_id, predecessor_ids in dependencies.items():
+            for predecessor in predecessor_ids:
+                if predecessor not in task_by_id:
+                    continue
+                if task_id not in graph[predecessor]:
+                    graph[predecessor].add(task_id)
+                    indegree[task_id] += 1
+        queue = deque(
+            task_id
+            for task_id, degree in indegree.items()
+            if degree == 0
+        )
+        visited = 0
+        while queue:
+            task_id = queue.popleft()
+            visited += 1
+            for successor in graph[task_id]:
+                indegree[successor] -= 1
+                if indegree[successor] == 0:
+                    queue.append(successor)
+        return visited != len(indegree)
+
     for current_group, next_group in zip(wave_groups, wave_groups[1:]):
         for task_id in next_group:
-            additional_dependencies[task_id].extend(current_group)
+            for predecessor in current_group:
+                if predecessor in dependencies[task_id]:
+                    continue
+                dependencies[task_id].append(predecessor)
+                if has_cycle():
+                    dependencies[task_id].pop()
     tasks = []
     for task in effective_scenario.tasks:
-        extra = additional_dependencies.get(task.id)
+        next_dependencies = list(dict.fromkeys(dependencies[task.id]))
         tasks.append(
-            task.model_copy(
-                update={
-                    "dependencies": list(
-                        dict.fromkeys([*task.dependencies, *(extra or [])])
-                    )
-                }
-            )
-            if extra
+            task.model_copy(update={"dependencies": next_dependencies})
+            if next_dependencies != task.dependencies
             else task
         )
-    candidate = effective_scenario.model_copy(update={"tasks": tasks})
-    if len(_topological_task_ids(candidate)) != len(candidate.tasks):
-        return effective_scenario, []
-    return candidate, wave_groups
+    return (
+        effective_scenario.model_copy(update={"tasks": tasks}),
+        wave_groups,
+    )
 
 
 def _task_manual_start(task: Task, iteration: int) -> float | None:
@@ -842,12 +875,37 @@ def solve_schedule(
         for resource in set([task.lane, *task.locked_resources]):
             resource_intervals[resource].append(interval)
 
+    barrier_graph: dict[str, list[str]] = defaultdict(list)
+    for dependency_task in effective_scenario.tasks:
+        for predecessor in dict.fromkeys(
+            dependency_task.dependencies + dependency_task.stop_after
+        ):
+            barrier_graph[predecessor].append(dependency_task.id)
+
+    def has_dependency_path(source: str, target: str) -> bool:
+        pending = [source]
+        visited: set[str] = set()
+        while pending:
+            current = pending.pop()
+            if current == target:
+                return True
+            if current in visited:
+                continue
+            visited.add(current)
+            pending.extend(barrier_graph[current])
+        return False
+
     for wave in barrier_waves:
         if len(wave) < 2:
             continue
+        anchor_id = wave[0]
         anchor = starts[wave[0]]
         for task_id in wave[1:]:
-            model.Add(starts[task_id] == anchor)
+            if not (
+                has_dependency_path(anchor_id, task_id)
+                or has_dependency_path(task_id, anchor_id)
+            ):
+                model.Add(starts[task_id] == anchor)
 
     for task in effective_scenario.tasks:
         dependency_delay = (
