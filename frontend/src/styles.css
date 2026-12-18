@@ -1929,7 +1929,7 @@ textarea:focus-visible {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .metric-grid {
@@ -1940,20 +1940,20 @@ textarea:focus-visible {
     minmax(0, 0.95fr)
     minmax(0, 1.35fr)
     minmax(0, 1.35fr);
-  gap: 10px;
+  gap: 8px;
 }
 
 .metric-card {
   min-width: 0;
-  height: 92px;
-  padding: 9px 12px;
+  height: 70px;
+  padding: 7px 10px;
   background: white;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: 12px;
   box-shadow: 0 7px 20px rgba(32, 45, 72, 0.035);
   display: flex;
   align-items: flex-start;
-  gap: 9px;
+  gap: 8px;
   position: relative;
   overflow: hidden;
 }
@@ -1966,13 +1966,13 @@ textarea:focus-visible {
 }
 
 .metric-icon {
-  flex: 0 0 31px;
-  width: 31px;
-  height: 31px;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
   display: grid;
   place-items: center;
   color: #315efb;
-  border-radius: 9px;
+  border-radius: 8px;
   background: #edf2ff;
 }
 
@@ -2002,8 +2002,8 @@ textarea:focus-visible {
 }
 
 .metric-detail-card {
-  padding: 6px 10px;
-  gap: 5px;
+  padding: 5px 8px;
+  gap: 4px;
 }
 
 .metric-detail-card .metric-icon {
@@ -2014,10 +2014,10 @@ textarea:focus-visible {
 }
 
 .metric-lane-list {
-  margin-top: 3px;
+  margin-top: 2px;
   display: grid;
   gap: 0;
-  max-height: 52px;
+  max-height: 42px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scroll-snap-type: y mandatory;
@@ -2026,7 +2026,7 @@ textarea:focus-visible {
 
 .metric-lane-row {
   min-width: 0;
-  height: 13px;
+  height: 10.5px;
   padding: 0 2px;
   border-radius: 3px;
   color: #6f7b8f;
@@ -2035,7 +2035,7 @@ textarea:focus-visible {
   align-items: center;
   gap: 3px;
   scroll-snap-align: start;
-  font-size: calc(8.8px * var(--font-scale, 1));
+  font-size: calc(8.4px * min(var(--font-scale, 1), 1.08));
   line-height: 1;
 }
 
@@ -2055,7 +2055,7 @@ textarea:focus-visible {
 
 .metric-lane-row b {
   color: #53617a;
-  font: 600 calc(8.2px * var(--font-scale, 1))/1 "DM Mono", monospace;
+  font: 600 calc(8px * min(var(--font-scale, 1), 1.08))/1 "DM Mono", monospace;
   white-space: nowrap;
 }
 
@@ -2075,15 +2075,15 @@ textarea:focus-visible {
 
 .metric-label {
   color: #7c8699;
-  font-size: calc(9.75px * var(--font-scale, 1));
+  font-size: calc(9.5px * min(var(--font-scale, 1), 1.05));
   font-weight: 600;
   letter-spacing: 0.2px;
 }
 
 .metric-copy strong {
-  margin-top: 5px;
+  margin-top: 3px;
   color: #1a263f;
-  font: 700 calc(24px * var(--font-scale, 1))/1.08 "DM Mono", monospace;
+  font: 700 calc(22px * min(var(--font-scale, 1), 1.1))/1.05 "DM Mono", monospace;
   letter-spacing: -1px;
   white-space: nowrap;
 }
@@ -2107,9 +2107,9 @@ textarea:focus-visible {
 }
 
 .metric-foot {
-  margin-top: 5px;
+  margin-top: 2px;
   color: #9099a9;
-  font-size: calc(9px * var(--font-scale, 1));
+  font-size: calc(8.5px * min(var(--font-scale, 1), 1.05));
   white-space: nowrap;
 }
 
@@ -2133,14 +2133,15 @@ textarea:focus-visible {
 }
 
 .repeat-summary {
-  flex: 0 0 112px;
+  flex: 0 0 84px;
+  height: 84px;
   min-width: 0;
-  padding: 6px 12px;
+  padding: 4px 12px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: 32px 32px 32px;
+  grid-template-rows: 24px 24px 24px;
   align-items: center;
-  column-gap: 16px;
+  column-gap: 14px;
   border: 1px solid #dfe6f1;
   border-radius: 10px;
   background:
@@ -2169,7 +2170,7 @@ textarea:focus-visible {
 
 .repeat-setting {
   flex: 0 0 auto;
-  gap: 8px;
+  gap: 6px;
 }
 
 .repeat-title {
@@ -2177,12 +2178,12 @@ textarea:focus-visible {
   align-items: center;
   gap: 5px;
   color: #59667d;
-  font-size: calc(8.5px * var(--font-scale, 1));
+  font-size: calc(8.4px * min(var(--font-scale, 1), 1.08));
   font-weight: 700;
 }
 
 .repeat-stepper {
-  height: 27px;
+  height: 23px;
   display: flex;
   align-items: center;
   border: 1px solid #dce3ee;
@@ -2237,7 +2238,7 @@ textarea:focus-visible {
 }
 
 .repeat-presets button {
-  height: 23px;
+  height: 19px;
   padding: 0 6px;
   border: 1px solid #e3e8f0;
   border-radius: 5px;
@@ -2258,7 +2259,7 @@ textarea:focus-visible {
   min-width: 0;
   flex-direction: column;
   align-items: flex-end;
-  gap: 4px;
+  gap: 2px;
   justify-content: center;
   padding-right: 42px;
 }
@@ -2331,10 +2332,10 @@ textarea:focus-visible {
 }
 
 .repeat-results .repeat-ct-result {
-  height: 29px;
-  padding: 0 8px;
-  gap: 4px;
-  border-radius: 7px;
+  height: 24px;
+  padding: 0 7px;
+  gap: 3px;
+  border-radius: 6px;
   color: #3056c8;
   background: #edf2ff;
   display: inline-flex;
@@ -2370,9 +2371,9 @@ textarea:focus-visible {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   color: #7e899b;
-  font-size: calc(9px * var(--font-scale, 1));
+  font-size: calc(8.4px * min(var(--font-scale, 1), 1.08));
   white-space: nowrap;
 }
 
@@ -2403,14 +2404,14 @@ textarea:focus-visible {
 .repeat-loop-row select,
 .repeat-ct-range-row select {
   width: 240px;
-  height: 27px;
-  padding: 0 6px;
+  height: 22px;
+  padding: 0 5px;
   border: 1px solid #e0e6ef;
   border-radius: 5px;
   color: #4f5e78;
   background: #fbfcfd;
   outline: none;
-  font-size: calc(9px * var(--font-scale, 1));
+  font-size: calc(8.4px * min(var(--font-scale, 1), 1.08));
 }
 
 .repeat-loop-row select:focus,
@@ -6164,17 +6165,17 @@ textarea:focus-visible {
   }
 
   .metric-card {
-    padding: 8px 9px;
+    padding: 6px 8px;
   }
 
   .metric-icon {
-    flex-basis: 28px;
-    width: 28px;
-    height: 28px;
+    flex-basis: 26px;
+    width: 26px;
+    height: 26px;
   }
 
   .metric-copy strong {
-    font-size: calc(21px * var(--font-scale, 1));
+    font-size: calc(20px * min(var(--font-scale, 1), 1.05));
   }
 
   .inspector-section {
