@@ -436,21 +436,10 @@ export default function GanttChart({
       const width = Math.max(MIN_BAR_WIDTH, duration * scale);
       const layout: BarLayout = { width };
       layouts.set(item.instanceId, layout);
-      const actionWidth = Math.max(MIN_BAR_WIDTH, width - BAR_GAP);
-      const requiredInlineWidth =
-        Math.ceil(
-          measureSvgText(task.name, INLINE_BAR_FONT_SIZE),
-        ) + 16;
-      if (actionWidth >= requiredInlineWidth) continue;
-      const code = taskCodes.get(task.id) ?? "—";
-      const repeatSuffix =
-        item.repeatIndex > 0 ? ` ·${item.repeatIndex + 1}` : "";
-      const calloutText =
-        `${code}${repeatSuffix} · ${task.name}  ${duration.toFixed(1)}s`;
       const calloutWidth =
         Math.ceil(
-          measureSvgText(calloutText, INLINE_BAR_FONT_SIZE),
-        ) + 30;
+          measureSvgText(task.name, INLINE_BAR_FONT_SIZE),
+        ) + 20;
       const left =
         (start - dependencyDelaySeconds(task)) * scale +
         BAR_GAP / 2;
@@ -497,7 +486,6 @@ export default function GanttChart({
     timePreview,
     scale,
     tasksMap,
-    taskCodes,
   ]);
 
   const laneLayouts = useMemo(() => {
@@ -1239,9 +1227,7 @@ export default function GanttChart({
         const tiny = barWidth < 30;
         const compact = barWidth < 86;
         const callout = barLayout?.callout;
-        const hasCallout = Boolean(callout);
         const padding = tiny ? 2 : compact ? 4 : 7;
-        const fontSize = 10.2;
         const code = taskCodes.get(task.id) ?? "—";
         const manual =
           manualStartForIteration(task, item.repeatIndex + 1) != null;
@@ -1250,10 +1236,6 @@ export default function GanttChart({
         const radius = tiny ? 4 : compact ? 6 : 8;
         const clipId = `bar-${barIndex}`;
         const contentX = delayWidth + padding;
-        const availableWidth = Math.max(
-          1,
-          actionWidth - contentX - padding,
-        );
         const codeWidth = measureSvgText(
           `${code}${item.repeatIndex > 0 ? `·${item.repeatIndex + 1}` : ""}`,
           8.2,
@@ -1286,7 +1268,7 @@ export default function GanttChart({
             );
           }
         }
-        if (hasCallout && callout) {
+        if (callout) {
           const calloutLeft = clamp(
             visualLeft,
             0,
@@ -1298,41 +1280,30 @@ export default function GanttChart({
             layout.top +
             4 +
             callout.slot * LABEL_SLOT_HEIGHT;
-          const repeatSuffix =
-            item.repeatIndex > 0 ? `·${item.repeatIndex + 1}` : "";
-          const calloutCode = `${code}${repeatSuffix}`;
-          const calloutCodeWidth = measureSvgText(calloutCode, 8.2);
-          const calloutNameX = 10 + calloutCodeWidth + 5;
           calloutParts.push(
             `<g transform="translate(${calloutX.toFixed(2)} ${calloutY.toFixed(2)})">`,
             `<rect width="${callout.width.toFixed(2)}" height="18" rx="5" fill="#ffffff" stroke="#dbe2ee"/>`,
             `<rect width="3" height="18" rx="1.5" fill="${escape(task.color)}"/>`,
-            `<text x="10" y="12.4" font-family="${monoFamily}" font-size="8.2" font-weight="700" fill="#6e7b91">${escape(calloutCode)}</text>`,
-            `<text x="${calloutNameX.toFixed(2)}" y="13" font-family="${fontFamily}" font-size="10.2" font-weight="650" fill="#26354e">${escape(task.name)}</text>`,
-            `<text x="${(callout.width - 7).toFixed(2)}" y="12.8" text-anchor="end" font-family="${monoFamily}" font-size="9.2" font-weight="700" fill="#253650">${item.duration.toFixed(1)}s</text>`,
+            `<text x="10" y="13" font-family="${fontFamily}" font-size="10.2" font-weight="650" fill="#26354e">${escape(task.name)}</text>`,
             `</g>`,
           );
-        } else {
+        }
+        push(
+          `<text x="${contentX.toFixed(2)}" y="11.5" font-family="${monoFamily}" font-size="8.2" font-weight="700" fill="#ffffff">${escape(code)}${item.repeatIndex > 0 ? `<tspan fill="#ffffff" opacity="0.72">·${item.repeatIndex + 1}</tspan>` : ""}</text>`,
+        );
+        if (!tiny && (isLoopStart || isLoopEnd)) {
+          const roleX = contentX + codeWidth + 3;
+          const roleText = isLoopStart ? "头" : "尾";
           push(
-            `<text x="${contentX.toFixed(2)}" y="11.5" font-family="${monoFamily}" font-size="8.2" font-weight="700" fill="#ffffff">${escape(code)}${item.repeatIndex > 0 ? `<tspan fill="#ffffff" opacity="0.72">·${item.repeatIndex + 1}</tspan>` : ""}</text>`,
-          );
-          if (!tiny && (isLoopStart || isLoopEnd)) {
-            const roleX = contentX + codeWidth + 3;
-            const roleText = isLoopStart ? "头" : "尾";
-            push(
-              `<rect x="${roleX.toFixed(2)}" y="5" width="12" height="11" rx="3" fill="${isLoopStart ? "#1a8e6c" : "#664dbe"}" opacity="0.8"/>`,
-            );
-            push(
-              `<text x="${(roleX + 6).toFixed(2)}" y="12.5" text-anchor="middle" font-family="${fontFamily}" font-size="6" font-weight="700" fill="#ffffff">${roleText}</text>`,
-            );
-          }
-          push(
-            `<text x="${contentX.toFixed(2)}" y="23" font-family="${fontFamily}" font-size="${fontSize}" font-weight="600" fill="#ffffff">${escape(fitSvgText(task.name, availableWidth, fontSize))}</text>`,
+            `<rect x="${roleX.toFixed(2)}" y="5" width="12" height="11" rx="3" fill="${isLoopStart ? "#1a8e6c" : "#664dbe"}" opacity="0.8"/>`,
           );
           push(
-            `<text x="${(actionWidth + delayWidth - (tiny ? 2 : compact ? 4 : 7)).toFixed(2)}" y="${(barHeight - (tiny ? 2 : compact ? 3 : 5)).toFixed(2)}" text-anchor="end" font-family="${monoFamily}" font-size="9.2" font-weight="700" fill="#ffffff">${item.duration.toFixed(1)}s</text>`,
+            `<text x="${(roleX + 6).toFixed(2)}" y="12.5" text-anchor="middle" font-family="${fontFamily}" font-size="6" font-weight="700" fill="#ffffff">${roleText}</text>`,
           );
         }
+        push(
+          `<text x="${contentX.toFixed(2)}" y="${(barHeight - (tiny ? 2 : compact ? 3 : 5)).toFixed(2)}" text-anchor="start" font-family="${monoFamily}" font-size="9.2" font-weight="700" fill="#ffffff">${item.duration.toFixed(1)}s</text>`,
+        );
         if (item.critical) {
           push(
             `<rect x="${(delayWidth + 5).toFixed(2)}" y="${(barHeight - 4).toFixed(2)}" width="${Math.max(2, actionWidth - 10).toFixed(2)}" height="2" rx="1" fill="#fff6e1" opacity="0.86"/>`,
@@ -2218,16 +2189,7 @@ export default function GanttChart({
                               }
                               title={`${code} · ${task.name} · ${displayDuration.toFixed(1)}s`}
                             >
-                              <span className="bar-callout-code">
-                                {code}
-                                {item.repeatIndex > 0 && (
-                                  <em>·{item.repeatIndex + 1}</em>
-                                )}
-                              </span>
                               <strong>{task.name}</strong>
-                              <em className="bar-callout-duration">
-                                {displayDuration.toFixed(1)}s
-                              </em>
                             </div>
                           )}
                           <button
@@ -2236,7 +2198,6 @@ export default function GanttChart({
                               "gantt-bar",
                               compact ? "compact" : "",
                               tiny ? "tiny" : "",
-                              callout ? "has-callout" : "",
                               selected ? "selected" : "",
                               item.critical ? "critical" : "",
                               manual ? "manual" : "",
@@ -2338,9 +2299,6 @@ export default function GanttChart({
                                 {isLoopEnd && (
                                   <span className="bar-loop-role end">尾</span>
                                 )}
-                              </span>
-                              <span className="bar-name">
-                                {task.name}
                               </span>
                             </span>
                             <span className="bar-duration">

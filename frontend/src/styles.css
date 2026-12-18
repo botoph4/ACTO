@@ -3851,7 +3851,8 @@ textarea:focus-visible {
 .bar-duration {
   position: absolute;
   z-index: 1;
-  right: 8px;
+  left: 7px;
+  right: auto;
   bottom: 4px;
   color: rgba(255, 255, 255, 0.96);
   font: 700 calc(9.2px * var(--bar-font-scale))/1 "DM Mono", monospace;
@@ -3860,18 +3861,15 @@ textarea:focus-visible {
 }
 
 .gantt-bar.compact .bar-duration {
-  right: 4px;
+  left: 4px;
+  right: auto;
   bottom: 2px;
-  letter-spacing: 0;
 }
 
 .gantt-bar.tiny .bar-duration {
-  right: 2px;
+  left: 2px;
+  right: auto;
   bottom: 1px;
-}
-
-.gantt-bar.has-callout .bar-content {
-  display: none;
 }
 
 .bar-callout {
@@ -3888,37 +3886,17 @@ textarea:focus-visible {
   box-shadow: 0 2px 6px rgba(31, 48, 82, 0.14);
   display: flex;
   align-items: center;
-  gap: 5px;
   white-space: nowrap;
   pointer-events: none;
 }
 
-.bar-callout-code {
-  flex: 0 0 auto;
-  color: #6e7b91;
-  font: 700 calc(8.2px * var(--bar-font-scale))/1 "DM Mono", monospace;
-}
-
-.bar-callout-code em {
-  margin-left: 1px;
-  font-size: 0.88em;
-  font-style: normal;
-}
-
 .bar-callout strong {
   min-width: 0;
+  flex: 1;
   color: #26354e;
   font-size: calc(10.2px * var(--bar-font-scale));
   font-weight: 650;
   line-height: 1;
-}
-
-.bar-callout-duration {
-  flex: 0 0 auto;
-  margin-left: auto;
-  color: #253650;
-  font: 700 calc(9.2px * var(--bar-font-scale))/1 "DM Mono", monospace;
-  font-style: normal;
 }
 
 .critical-rail {
