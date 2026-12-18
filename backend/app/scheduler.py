@@ -899,6 +899,9 @@ def solve_schedule(
         for resource in set([task.lane, *task.locked_resources]):
             resource_intervals[resource].append(interval)
 
+    effective_tasks_by_id = {
+        task.id: task for task in effective_scenario.tasks
+    }
     barrier_graph: dict[str, list[str]] = defaultdict(list)
     for dependency_task in effective_scenario.tasks:
         for predecessor in dict.fromkeys(
@@ -923,12 +926,19 @@ def solve_schedule(
         if len(wave) < 2:
             continue
         anchor_id = wave[0]
+        anchor_task = effective_tasks_by_id[anchor_id]
+        anchor_resources = {
+            anchor_task.lane,
+            *anchor_task.locked_resources,
+        }
         anchor = starts[wave[0]]
         for task_id in wave[1:]:
+            task = effective_tasks_by_id[task_id]
+            task_resources = {task.lane, *task.locked_resources}
             if not (
                 has_dependency_path(anchor_id, task_id)
                 or has_dependency_path(task_id, anchor_id)
-            ):
+            ) and anchor_resources.isdisjoint(task_resources):
                 model.Add(starts[task_id] == anchor)
 
     for task in effective_scenario.tasks:
