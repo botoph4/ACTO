@@ -3623,6 +3623,10 @@ textarea:focus-visible {
     inset 0 0 0 1px rgba(255, 255, 255, 0.17) !important;
 }
 
+.gantt-exporting .bar-callout {
+  box-shadow: none !important;
+}
+
 .gantt-bar.selected {
   z-index: 10;
   box-shadow:
