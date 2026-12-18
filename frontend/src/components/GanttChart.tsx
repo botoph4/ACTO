@@ -30,14 +30,23 @@ import type { Scenario, ScheduledTask, ScheduleResult, Task } from "../types";
 import { clamp, formatSeconds, scenarioToGanttXlsx } from "../utils";
 
 const BAR_HEIGHT = 52;
-const ROW_HEIGHT = BAR_HEIGHT + 24;
 const LABEL_WIDTH = 164;
 const HEADER_HEIGHT = 48;
 const EXPORT_HEADER_HEIGHT = 110;
 const MIN_BAR_WIDTH = 8;
 const BAR_GAP = 8;
 const DEPENDENCY_PORT_SIZE = 14;
-const MIN_AUTO_FIT_SCALE = 104;
+const MIN_AUTO_FIT_SCALE = 72;
+const LABEL_SLOT_HEIGHT = 20;
+const INLINE_BAR_FONT_SIZE = 10.2;
+
+type BarLayout = {
+  width: number;
+  callout?: {
+    width: number;
+    slot: number;
+  };
+};
 
 type GanttExportFormat = "png" | "svg" | "pdf";
 
@@ -404,8 +413,17 @@ export default function GanttChart({
         .sort((left, right) => left.repeatIndex - right.repeatIndex),
     [instances, ctStartTaskId],
   );
-  const barLayouts = useMemo(() => {
-    const result = new Map<string, { width: number }>();
+  const { barLayouts, labelSlotsByLane } = useMemo(() => {
+    const layouts = new Map<string, BarLayout>();
+    const calloutCandidates = new Map<
+      string,
+      Array<{
+        instanceId: string;
+        left: number;
+        right: number;
+        width: number;
+      }>
+    >();
     for (const item of instances) {
       const task = tasksMap.get(item.templateId);
       if (!task) continue;
@@ -413,12 +431,74 @@ export default function GanttChart({
         timePreview?.instanceId === item.instanceId
           ? timePreview
           : null;
+      const start = preview?.start ?? item.start;
       const duration = preview?.duration ?? item.duration;
       const width = Math.max(MIN_BAR_WIDTH, duration * scale);
-      result.set(item.instanceId, { width });
+      const layout: BarLayout = { width };
+      layouts.set(item.instanceId, layout);
+      const actionWidth = Math.max(MIN_BAR_WIDTH, width - BAR_GAP);
+      const requiredInlineWidth =
+        Math.ceil(
+          measureSvgText(task.name, INLINE_BAR_FONT_SIZE),
+        ) + 16;
+      if (actionWidth >= requiredInlineWidth) continue;
+      const code = taskCodes.get(task.id) ?? "—";
+      const repeatSuffix =
+        item.repeatIndex > 0 ? ` ·${item.repeatIndex + 1}` : "";
+      const calloutText =
+        `${code}${repeatSuffix} · ${task.name}  ${duration.toFixed(1)}s`;
+      const calloutWidth =
+        Math.ceil(
+          measureSvgText(calloutText, INLINE_BAR_FONT_SIZE),
+        ) + 30;
+      const left =
+        (start - dependencyDelaySeconds(task)) * scale +
+        BAR_GAP / 2;
+      const laneCandidates =
+        calloutCandidates.get(item.lane) ?? [];
+      laneCandidates.push({
+        instanceId: item.instanceId,
+        left,
+        right: left + calloutWidth,
+        width: calloutWidth,
+      });
+      calloutCandidates.set(item.lane, laneCandidates);
     }
-    return result;
-  }, [instances, timePreview, scale, tasksMap]);
+    const slotCounts = new Map<string, number>();
+    for (const [laneId, candidates] of calloutCandidates) {
+      candidates.sort((left, right) => left.left - right.left);
+      const slotEnds: number[] = [];
+      for (const candidate of candidates) {
+        let slot = slotEnds.findIndex(
+          (end) => end + 8 <= candidate.left,
+        );
+        if (slot < 0) {
+          slot = slotEnds.length;
+          slotEnds.push(candidate.right);
+        } else {
+          slotEnds[slot] = candidate.right;
+        }
+        const layout = layouts.get(candidate.instanceId);
+        if (layout) {
+          layout.callout = {
+            width: candidate.width,
+            slot,
+          };
+        }
+      }
+      slotCounts.set(laneId, slotEnds.length);
+    }
+    return {
+      barLayouts: layouts,
+      labelSlotsByLane: slotCounts,
+    };
+  }, [
+    instances,
+    timePreview,
+    scale,
+    tasksMap,
+    taskCodes,
+  ]);
 
   const laneLayouts = useMemo(() => {
     let top = 0;
@@ -426,16 +506,22 @@ export default function GanttChart({
       const laneInstances = instances.filter(
         (instance) => instance.lane === lane.id,
       );
+      const labelSlots = labelSlotsByLane.get(lane.id) ?? 0;
+      const barTop = 12 + labelSlots * LABEL_SLOT_HEIGHT;
+      const height = barTop + BAR_HEIGHT + 12;
       const layout = {
         lane,
         instances: laneInstances,
         top,
-        height: ROW_HEIGHT,
+        height,
+        barTop,
+        labelSlots,
+        barCenterY: top + barTop + BAR_HEIGHT / 2,
       };
-      top += ROW_HEIGHT;
+      top += height;
       return layout;
     });
-  }, [scenario.lanes, instances, barLayouts]);
+  }, [scenario.lanes, instances, labelSlotsByLane]);
   const laneLayoutMap = new Map(
     laneLayouts.map((layout) => [layout.lane.id, layout]),
   );
@@ -789,8 +875,8 @@ export default function GanttChart({
                     : targetSchedule.start) -
                     dependencyDelaySeconds(target)) *
                   scale;
-                const y1 = sourceLane.top + sourceLane.height / 2;
-                const y2 = targetLane.top + targetLane.height / 2;
+                const y1 = sourceLane.barCenterY;
+                const y2 = targetLane.barCenterY;
                 const bend = Math.max(
                   18,
                   Math.min(52, Math.abs(x2 - x1) / 2),
@@ -840,8 +926,8 @@ export default function GanttChart({
               (nextStartInstance.start -
                 dependencyDelaySeconds(startTask)) *
               scale;
-            const y1 = sourceLane.top + sourceLane.height / 2;
-            const y2 = targetLane.top + targetLane.height / 2;
+            const y1 = sourceLane.barCenterY;
+            const y2 = targetLane.barCenterY;
             const bend = Math.max(
               18,
               Math.min(52, Math.abs(x2 - x1) / 2),
@@ -1086,7 +1172,7 @@ export default function GanttChart({
 
     for (const layout of laneLayouts) {
       const y = bodyTop + layout.top;
-      const centerY = y + layout.height / 2;
+      const centerY = y + layout.barTop + BAR_HEIGHT / 2;
       const laneTasks = scenario.tasks.filter(
         (task) => task.lane === layout.lane.id,
       );
@@ -1134,6 +1220,7 @@ export default function GanttChart({
     }
 
     let barIndex = 0;
+    const calloutParts: string[] = [];
     for (const layout of laneLayouts) {
       for (const item of layout.instances) {
         const task = tasksMap.get(item.templateId);
@@ -1146,14 +1233,15 @@ export default function GanttChart({
         const visualLeft =
           (item.start - delaySeconds) * scale + BAR_GAP / 2;
         const actionWidth = Math.max(MIN_BAR_WIDTH, barWidth - BAR_GAP);
-        const barTop = Math.max(8, (layout.height - barHeight) / 2);
+        const barTop = layout.barTop;
         const x = LABEL_WIDTH + visualLeft;
         const y = bodyTop + layout.top + barTop;
         const tiny = barWidth < 30;
         const compact = barWidth < 86;
+        const callout = barLayout?.callout;
+        const hasCallout = Boolean(callout);
         const padding = tiny ? 2 : compact ? 4 : 7;
-        const fontSize = 8.8;
-        const lineHeight = fontSize * 1.22;
+        const fontSize = 10.2;
         const code = taskCodes.get(task.id) ?? "—";
         const manual =
           manualStartForIteration(task, item.repeatIndex + 1) != null;
@@ -1166,21 +1254,9 @@ export default function GanttChart({
           1,
           actionWidth - contentX - padding,
         );
-        const maxNameLines = Math.max(
-          1,
-          Math.floor(
-            (barHeight - (compact ? 23 : 27)) / lineHeight,
-          ),
-        );
-        const nameLines = wrapSvgText(
-          task.name,
-          availableWidth,
-          fontSize,
-          maxNameLines,
-        );
         const codeWidth = measureSvgText(
           `${code}${item.repeatIndex > 0 ? `·${item.repeatIndex + 1}` : ""}`,
-          7.5,
+          8.2,
         );
 
         push(
@@ -1210,29 +1286,53 @@ export default function GanttChart({
             );
           }
         }
-        push(
-          `<text x="${contentX.toFixed(2)}" y="${(tiny ? 10 : 12).toFixed(2)}" font-family="${monoFamily}" font-size="7.6" font-weight="700" fill="#ffffff">${escape(code)}${item.repeatIndex > 0 ? `<tspan fill="#ffffff" opacity="0.72">·${item.repeatIndex + 1}</tspan>` : ""}</text>`,
-        );
-        if (!tiny && (isLoopStart || isLoopEnd)) {
-          const roleX = contentX + codeWidth + 3;
-          const roleText = isLoopStart ? "头" : "尾";
+        if (hasCallout && callout) {
+          const calloutLeft = clamp(
+            visualLeft,
+            0,
+            Math.max(0, timelineWidth - callout.width),
+          );
+          const calloutX = LABEL_WIDTH + calloutLeft;
+          const calloutY =
+            bodyTop +
+            layout.top +
+            4 +
+            callout.slot * LABEL_SLOT_HEIGHT;
+          const repeatSuffix =
+            item.repeatIndex > 0 ? `·${item.repeatIndex + 1}` : "";
+          const calloutCode = `${code}${repeatSuffix}`;
+          const calloutCodeWidth = measureSvgText(calloutCode, 8.2);
+          const calloutNameX = 10 + calloutCodeWidth + 5;
+          calloutParts.push(
+            `<g transform="translate(${calloutX.toFixed(2)} ${calloutY.toFixed(2)})">`,
+            `<rect width="${callout.width.toFixed(2)}" height="18" rx="5" fill="#ffffff" stroke="#dbe2ee"/>`,
+            `<rect width="3" height="18" rx="1.5" fill="${escape(task.color)}"/>`,
+            `<text x="10" y="12.4" font-family="${monoFamily}" font-size="8.2" font-weight="700" fill="#6e7b91">${escape(calloutCode)}</text>`,
+            `<text x="${calloutNameX.toFixed(2)}" y="13" font-family="${fontFamily}" font-size="10.2" font-weight="650" fill="#26354e">${escape(task.name)}</text>`,
+            `<text x="${(callout.width - 7).toFixed(2)}" y="12.8" text-anchor="end" font-family="${monoFamily}" font-size="9.2" font-weight="700" fill="#253650">${item.duration.toFixed(1)}s</text>`,
+            `</g>`,
+          );
+        } else {
           push(
-            `<rect x="${roleX.toFixed(2)}" y="5" width="12" height="11" rx="3" fill="${isLoopStart ? "#1a8e6c" : "#664dbe"}" opacity="0.8"/>`,
+            `<text x="${contentX.toFixed(2)}" y="11.5" font-family="${monoFamily}" font-size="8.2" font-weight="700" fill="#ffffff">${escape(code)}${item.repeatIndex > 0 ? `<tspan fill="#ffffff" opacity="0.72">·${item.repeatIndex + 1}</tspan>` : ""}</text>`,
+          );
+          if (!tiny && (isLoopStart || isLoopEnd)) {
+            const roleX = contentX + codeWidth + 3;
+            const roleText = isLoopStart ? "头" : "尾";
+            push(
+              `<rect x="${roleX.toFixed(2)}" y="5" width="12" height="11" rx="3" fill="${isLoopStart ? "#1a8e6c" : "#664dbe"}" opacity="0.8"/>`,
+            );
+            push(
+              `<text x="${(roleX + 6).toFixed(2)}" y="12.5" text-anchor="middle" font-family="${fontFamily}" font-size="6" font-weight="700" fill="#ffffff">${roleText}</text>`,
+            );
+          }
+          push(
+            `<text x="${contentX.toFixed(2)}" y="23" font-family="${fontFamily}" font-size="${fontSize}" font-weight="600" fill="#ffffff">${escape(fitSvgText(task.name, availableWidth, fontSize))}</text>`,
           );
           push(
-            `<text x="${(roleX + 6).toFixed(2)}" y="12.5" text-anchor="middle" font-family="${fontFamily}" font-size="6" font-weight="700" fill="#ffffff">${roleText}</text>`,
+            `<text x="${(actionWidth + delayWidth - (tiny ? 2 : compact ? 4 : 7)).toFixed(2)}" y="${(barHeight - (tiny ? 2 : compact ? 3 : 5)).toFixed(2)}" text-anchor="end" font-family="${monoFamily}" font-size="9.2" font-weight="700" fill="#ffffff">${item.duration.toFixed(1)}s</text>`,
           );
         }
-        nameLines.forEach((line, index) => {
-          const nameY = (tiny ? 18 : 22) + index * lineHeight;
-          if (nameY > barHeight - 3) return;
-          push(
-            `<text x="${contentX.toFixed(2)}" y="${nameY.toFixed(2)}" font-family="${fontFamily}" font-size="${fontSize}" font-weight="600" fill="#ffffff">${escape(line)}</text>`,
-          );
-        });
-        push(
-          `<text x="${(actionWidth + delayWidth - (tiny ? 2 : compact ? 4 : 7)).toFixed(2)}" y="${(barHeight - (tiny ? 2 : compact ? 3 : 5)).toFixed(2)}" text-anchor="end" font-family="${monoFamily}" font-size="8.4" font-weight="700" fill="#ffffff">${item.duration.toFixed(1)}s</text>`,
-        );
         if (item.critical) {
           push(
             `<rect x="${(delayWidth + 5).toFixed(2)}" y="${(barHeight - 4).toFixed(2)}" width="${Math.max(2, actionWidth - 10).toFixed(2)}" height="2" rx="1" fill="#fff6e1" opacity="0.86"/>`,
@@ -1252,6 +1352,7 @@ export default function GanttChart({
       }
     }
 
+    parts.push(...calloutParts);
     push("</svg>");
     return parts.join("");
   };
@@ -1866,7 +1967,14 @@ export default function GanttChart({
               </>
             )}
 
-            {laneLayouts.map(({ lane, instances: laneInstances, height }) => {
+            {laneLayouts.map(
+              ({
+                lane,
+                instances: laneInstances,
+                height,
+                barTop,
+                labelSlots,
+              }) => {
               const laneTemplateTasks = scenario.tasks.filter(
                 (task) => task.lane === lane.id,
               );
@@ -1881,7 +1989,10 @@ export default function GanttChart({
                     className={`lane-label ${
                       dropLaneOrderId === lane.id ? "drop-target" : ""
                     }`}
-                    style={{ height }}
+                    style={{
+                      height,
+                      paddingTop: labelSlots * LABEL_SLOT_HEIGHT,
+                    }}
                     draggable
                     title="拖动调整执行单元行顺序"
                     onDragStart={(event) => {
@@ -2042,12 +2153,16 @@ export default function GanttChart({
                         Math.max(MIN_BAR_WIDTH, width - BAR_GAP) +
                         delayWidth;
                       const barHeight = BAR_HEIGHT;
-                      const barTop = Math.max(
-                        8,
-                        (height - barHeight) / 2,
-                      );
                       const tiny = width < 30;
                       const compact = width < 86;
+                      const callout = barLayout?.callout;
+                      const calloutLeft = callout
+                        ? clamp(
+                            visualLeft,
+                            0,
+                            Math.max(0, timelineWidth - callout.width),
+                          )
+                        : 0;
                       const selected = task.id === selectedTaskId;
                       const code = taskCodes.get(task.id) ?? "—";
                       const activelyDragging =
@@ -2088,12 +2203,40 @@ export default function GanttChart({
                               </div>
                             </>
                           )}
+                          {callout && (
+                            <div
+                              className="bar-callout"
+                              style={
+                                {
+                                  left: calloutLeft,
+                                  top:
+                                    4 +
+                                    callout.slot * LABEL_SLOT_HEIGHT,
+                                  width: callout.width,
+                                  "--bar-color": task.color,
+                                } as CSSProperties
+                              }
+                              title={`${code} · ${task.name} · ${displayDuration.toFixed(1)}s`}
+                            >
+                              <span className="bar-callout-code">
+                                {code}
+                                {item.repeatIndex > 0 && (
+                                  <em>·{item.repeatIndex + 1}</em>
+                                )}
+                              </span>
+                              <strong>{task.name}</strong>
+                              <em className="bar-callout-duration">
+                                {displayDuration.toFixed(1)}s
+                              </em>
+                            </div>
+                          )}
                           <button
                             type="button"
                             className={[
                               "gantt-bar",
                               compact ? "compact" : "",
                               tiny ? "tiny" : "",
+                              callout ? "has-callout" : "",
                               selected ? "selected" : "",
                               item.critical ? "critical" : "",
                               manual ? "manual" : "",
