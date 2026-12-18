@@ -286,9 +286,20 @@ def _barrier_task_dependencies(
     sequences: list[list[str]],
 ) -> dict[str, list[str]]:
     task_by_id = {task.id: task for task in scenario.tasks}
-    dependencies = {
+    selected_task_ids = {
+        task_id for sequence in sequences for task_id in sequence
+    }
+    original_dependencies = {
         task.id: list(
             dict.fromkeys(task.dependencies + task.stop_after)
+        )
+        for task in scenario.tasks
+    }
+    dependencies = {
+        task.id: (
+            []
+            if task.id in selected_task_ids
+            else list(original_dependencies[task.id])
         )
         for task in scenario.tasks
     }
@@ -341,14 +352,24 @@ def _barrier_task_dependencies(
         ]
         for task_id in next_tasks:
             for predecessor in current_tasks:
-                if predecessor in dependencies[task_id]:
-                    continue
-                dependencies[task_id].append(predecessor)
-                if has_cycle():
-                    dependencies[task_id].pop()
+                if predecessor not in dependencies[task_id]:
+                    dependencies[task_id].append(predecessor)
+
+    for task_id in selected_task_ids:
+        for dependency in original_dependencies[task_id]:
+            if (
+                dependency not in task_by_id
+                or dependency in selected_task_ids
+                or dependency in dependencies[task_id]
+            ):
+                continue
+            dependencies[task_id].append(dependency)
+            if has_cycle():
+                dependencies[task_id].pop()
     return {
         task_id: list(dict.fromkeys(predecessors))
         for task_id, predecessors in dependencies.items()
+        if task_id in selected_task_ids
     }
 
 

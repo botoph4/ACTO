@@ -498,7 +498,7 @@ export default function TaskSidebar({
               </strong>
             </header>
             <p>
-              前置依赖始终保留；屏障仅在依赖允许的步骤上同步。可选择一个或多个执行单元、动作分类组成屏障成员。
+              非冲突的前置依赖保留；冲突的成员间依赖由屏障步骤接管。可选择一个或多个执行单元、动作分类组成屏障成员。
             </p>
             <span className="unit-barrier-kicker">执行单元</span>
             <div

@@ -396,7 +396,7 @@ def test_barrier_group_starts_together_and_waits_for_all_lanes():
     assert by_key[("b1", 2)].start == first_cycle_end
 
 
-def test_barrier_preserves_conflicting_cross_lane_dependency():
+def test_barrier_supersedes_conflicting_cross_lane_dependency():
     scenario = Scenario(
         id="barrier-overrides-chain",
         name="barrier-overrides-chain",
@@ -437,10 +437,9 @@ def test_barrier_preserves_conflicting_cross_lane_dependency():
     result = solve_schedule(scenario, time_limit_seconds=1)
     by_id = {item.template_id: item for item in result.scheduled_tasks}
 
-    assert by_id["a1"].start == 0
-    assert by_id["b1"].start == 1
-    assert by_id["a2"].start == by_id["b2"].start == 3
-    assert result.metrics.makespan == 4
+    assert by_id["a1"].start == by_id["b1"].start == 0
+    assert by_id["a2"].start == by_id["b2"].start == 2
+    assert result.metrics.makespan == 3
 
 
 def test_barrier_preserves_prerequisite_from_unselected_lane():
