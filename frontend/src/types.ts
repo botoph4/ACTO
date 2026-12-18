@@ -22,6 +22,7 @@ export type Task = {
   stop_after: string[];
   can_parallel: boolean;
   locked_resources: string[];
+  mutex_task_ids?: string[];
   notes: string;
   manual_start?: number | null;
   manual_starts?: ManualStart[];

@@ -686,6 +686,25 @@ export default function Inspector({
           </div>
         </section>
 
+        <section className="inspector-section mutex-section">
+          <span className="field-label">
+            <LockKeyhole size={14} />
+            互斥锁
+          </span>
+          <p className="field-help">
+            被选中的动作不能与当前动作同时执行，适用于共享工作区域避位；跨执行单元同样生效。
+          </p>
+          <DependencyEditor
+            title="互斥动作"
+            icon={<LockKeyhole size={14} />}
+            emptyText="无互斥动作"
+            selectedIds={task.mutex_task_ids ?? []}
+            tasks={tasks}
+            currentId={task.id}
+            onChange={(ids) => onChange({ mutex_task_ids: ids })}
+          />
+        </section>
+
         <section className="inspector-section dependency-section">
           <p className="field-help dependency-help">
             这些动作全部完成后，当前动作才能开始；原来的“等待动作停止”已合并到这里。

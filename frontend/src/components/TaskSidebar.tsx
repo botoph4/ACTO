@@ -7,6 +7,7 @@ import {
   GitMerge,
   GripVertical,
   ListChecks,
+  LockKeyhole,
   Plus,
   Search,
   SlidersHorizontal,
@@ -160,6 +161,18 @@ function TaskRow({
                 <span className="task-meta-dot">·</span>
                 <GitMerge size={11} />
                 {task.dependencies.length}
+              </>
+            )}
+            {(task.mutex_task_ids?.length ?? 0) > 0 && (
+              <>
+                <span className="task-meta-dot">·</span>
+                <span
+                  className="task-mutex-badge"
+                  title={`互斥 ${task.mutex_task_ids?.length ?? 0} 个动作`}
+                >
+                  <LockKeyhole size={10} />
+                  {task.mutex_task_ids?.length ?? 0}
+                </span>
               </>
             )}
           </span>

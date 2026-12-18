@@ -697,21 +697,47 @@ export default function App() {
   }, [activeWorksheetId, scenario?.tasks.length]);
 
   const updateTask = (taskId: string, patch: Partial<Task>) => {
-    updateScenario((current) => ({
-      ...current,
-      tasks: current.tasks.map((task) => {
-        if (task.id !== taskId) return task;
-        const nextTask = { ...task, ...patch };
-        if (
-          "duration" in patch &&
-          nextTask.motion_type === "motion" &&
-          patch.motion_duration_mode === undefined
-        ) {
-          nextTask.motion_duration_mode = "manual";
-        }
-        return nextTask;
-      }),
-    }));
+    updateScenario((current) => {
+      const mutexChanged = "mutex_task_ids" in patch;
+      const validTaskIds = new Set(current.tasks.map((task) => task.id));
+      const requestedMutexIds = mutexChanged
+        ? new Set(
+            (patch.mutex_task_ids ?? []).filter(
+              (id) => id !== taskId && validTaskIds.has(id),
+            ),
+          )
+        : null;
+      return {
+        ...current,
+        tasks: current.tasks.map((task) => {
+          if (task.id === taskId) {
+            const nextTask = { ...task, ...patch };
+            if (requestedMutexIds) {
+              nextTask.mutex_task_ids = Array.from(requestedMutexIds);
+            }
+            if (
+              "duration" in patch &&
+              nextTask.motion_type === "motion" &&
+              patch.motion_duration_mode === undefined
+            ) {
+              nextTask.motion_duration_mode = "manual";
+            }
+            return nextTask;
+          }
+          if (!requestedMutexIds) return task;
+          const mutexTaskIds = task.mutex_task_ids ?? [];
+          const hasCurrent = mutexTaskIds.includes(taskId);
+          const shouldHaveCurrent = requestedMutexIds.has(task.id);
+          if (hasCurrent === shouldHaveCurrent) return task;
+          return {
+            ...task,
+            mutex_task_ids: shouldHaveCurrent
+              ? [...mutexTaskIds.filter((id) => id !== taskId), taskId]
+              : mutexTaskIds.filter((id) => id !== taskId),
+          };
+        }),
+      };
+    });
   };
 
   const updateScheduledTaskLocally = (
@@ -958,6 +984,7 @@ export default function App() {
       stop_after: [],
       can_parallel: true,
       locked_resources: [],
+      mutex_task_ids: [],
       notes: "",
       manual_start: null,
       manual_starts: [],
@@ -989,6 +1016,9 @@ export default function App() {
         dependencies: item.dependencies.filter((id) => id !== task.id),
         stop_after: item.stop_after.filter((id) => id !== task.id),
         locked_resources: item.locked_resources.filter((id) => id !== task.id),
+        mutex_task_ids: (item.mutex_task_ids ?? []).filter(
+          (id) => id !== task.id,
+        ),
       }));
     updateScenario({ ...scenario, tasks: remaining });
     setSelectedTaskId(remaining[0]?.id ?? null);
@@ -1006,6 +1036,7 @@ export default function App() {
       dependencies: [...source.dependencies],
       stop_after: [...source.stop_after],
       locked_resources: [...source.locked_resources],
+      mutex_task_ids: [],
       manual_start: null,
       manual_starts: [],
     };

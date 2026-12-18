@@ -46,6 +46,7 @@ class Task(BaseModel):
     stop_after: list[str] = Field(default_factory=list)
     can_parallel: bool = True
     locked_resources: list[str] = Field(default_factory=list)
+    mutex_task_ids: list[str] = Field(default_factory=list, max_length=999)
     notes: str = ""
     manual_start: float | None = Field(default=None, ge=0, le=600)
     manual_starts: list[ManualStart] = Field(

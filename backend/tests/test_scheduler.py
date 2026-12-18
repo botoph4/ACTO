@@ -65,6 +65,65 @@ def test_global_non_parallel_task_cannot_overlap_other_lane():
     assert result.metrics.makespan == 5
 
 
+def test_mutex_tasks_cannot_overlap_across_lanes():
+    scenario = Scenario(
+        id="mutex",
+        name="mutex",
+        lanes=[
+            Lane(id="left", name="Left", short_name="L", color="#000000"),
+            Lane(id="right", name="Right", short_name="R", color="#111111"),
+        ],
+        tasks=[
+            Task(
+                id="task_a",
+                name="Task A",
+                lane="left",
+                duration=2,
+                color="#111111",
+                mutex_task_ids=["task_b"],
+            ),
+            Task(
+                id="task_b",
+                name="Task B",
+                lane="right",
+                duration=2,
+                color="#222222",
+            ),
+        ],
+    )
+
+    result = solve_schedule(scenario, time_limit_seconds=1)
+    by_id = {item.id: item for item in result.scheduled_tasks}
+    task_a = by_id["task_a"]
+    task_b = by_id["task_b"]
+
+    assert task_a.end <= task_b.start or task_b.end <= task_a.start
+    assert result.metrics.makespan == 4
+
+
+def test_mutex_rejects_unknown_task():
+    scenario = Scenario(
+        id="bad-mutex",
+        name="bad-mutex",
+        lanes=[Lane(id="arm", name="Arm", short_name="A", color="#000000")],
+        tasks=[
+            Task(
+                id="task",
+                name="Task",
+                lane="arm",
+                duration=1,
+                color="#111111",
+                mutex_task_ids=["missing"],
+            ),
+        ],
+    )
+
+    with pytest.raises(ScheduleValidationError) as error:
+        solve_schedule(scenario, time_limit_seconds=1)
+
+    assert error.value.diagnostics[0].title == "互斥动作引用失效"
+
+
 def test_empty_scenario_has_zero_makespan():
     scenario = Scenario(
         id="empty",

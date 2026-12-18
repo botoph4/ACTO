@@ -177,6 +177,30 @@ def _validate(scenario: Scenario) -> list[Diagnostic]:
                     task_ids=[task.id],
                 )
             )
+        unknown_mutexes = [
+            item for item in task.mutex_task_ids if item not in task_set
+        ]
+        if unknown_mutexes:
+            errors.append(
+                Diagnostic(
+                    level="error",
+                    title="互斥动作引用失效",
+                    detail=(
+                        f"“{task.name}”引用了不存在的互斥动作："
+                        f"{', '.join(unknown_mutexes)}。"
+                    ),
+                    task_ids=[task.id],
+                )
+            )
+        if task.id in task.mutex_task_ids:
+            errors.append(
+                Diagnostic(
+                    level="error",
+                    title="动作不能与自身互斥",
+                    detail=f"“{task.name}”不能设置为自己的互斥动作。",
+                    task_ids=[task.id],
+                )
+            )
 
     graph: dict[str, set[str]] = {task_id: set() for task_id in task_ids}
     indegree = {task_id: 0 for task_id in task_ids}
@@ -930,6 +954,24 @@ def solve_schedule(
         for other in effective_scenario.tasks:
             if other.id != task.id:
                 model.AddNoOverlap([intervals_by_id[task.id], intervals_by_id[other.id]])
+
+    effective_by_template: dict[str, list[cp_model.IntervalVar]] = defaultdict(list)
+    for task_id, (template_id, _) in instance_metadata.items():
+        effective_by_template[template_id].append(intervals_by_id[task_id])
+    mutex_pairs: set[tuple[str, str]] = set()
+    task_set = {task.id for task in scenario.tasks}
+    for task in scenario.tasks:
+        for mutex_task_id in task.mutex_task_ids:
+            if mutex_task_id not in task_set or mutex_task_id == task.id:
+                continue
+            mutex_pairs.add(tuple(sorted((task.id, mutex_task_id))))
+    for left_task_id, right_task_id in mutex_pairs:
+        mutex_intervals = [
+            *effective_by_template[left_task_id],
+            *effective_by_template[right_task_id],
+        ]
+        if len(mutex_intervals) > 1:
+            model.AddNoOverlap(mutex_intervals)
 
     makespan = model.NewIntVar(0, horizon, "makespan")
     model.AddMaxEquality(makespan, list(ends.values()))

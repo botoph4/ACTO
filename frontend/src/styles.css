@@ -1802,6 +1802,18 @@ textarea:focus-visible {
   font-weight: 600;
 }
 
+.task-mutex-badge {
+  flex: 0 0 auto;
+  padding: 1px 4px;
+  border-radius: 4px;
+  color: #7a4b9e;
+  background: #f4edff;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-weight: 700;
+}
+
 .task-meta {
   color: #8d96a7;
   display: flex;
