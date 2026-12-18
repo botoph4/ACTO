@@ -29,7 +29,7 @@ import {
 import type { Scenario, ScheduledTask, ScheduleResult, Task } from "../types";
 import { clamp, formatSeconds, scenarioToGanttXlsx } from "../utils";
 
-const BAR_HEIGHT = 52;
+const BAR_HEIGHT = 40;
 const LABEL_WIDTH = 164;
 const HEADER_HEIGHT = 48;
 const EXPORT_HEADER_HEIGHT = 110;
@@ -37,8 +37,11 @@ const MIN_BAR_WIDTH = 8;
 const BAR_GAP = 8;
 const DEPENDENCY_PORT_SIZE = 14;
 const MIN_AUTO_FIT_SCALE = 72;
-const LABEL_SLOT_HEIGHT = 20;
-const INLINE_BAR_FONT_SIZE = 10.2;
+const LABEL_SLOT_HEIGHT = 24;
+const LABEL_CODE_FONT_SIZE = 10.4;
+const LABEL_NAME_FONT_SIZE = 12.4;
+const BAR_CODE_FONT_SIZE = 10.4;
+const BAR_DURATION_FONT_SIZE = 11.2;
 
 type BarLayout = {
   width: number;
@@ -436,10 +439,16 @@ export default function GanttChart({
       const width = Math.max(MIN_BAR_WIDTH, duration * scale);
       const layout: BarLayout = { width };
       layouts.set(item.instanceId, layout);
+      const code = taskCodes.get(task.id) ?? "—";
+      const codeLabel =
+        item.repeatIndex > 0
+          ? `${code}·${item.repeatIndex + 1}`
+          : code;
       const calloutWidth =
         Math.ceil(
-          measureSvgText(task.name, INLINE_BAR_FONT_SIZE),
-        ) + 20;
+          measureSvgText(codeLabel, LABEL_CODE_FONT_SIZE) +
+            measureSvgText(task.name, LABEL_NAME_FONT_SIZE),
+        ) + 26;
       const left =
         (start - dependencyDelaySeconds(task)) * scale +
         BAR_GAP / 2;
@@ -486,6 +495,7 @@ export default function GanttChart({
     timePreview,
     scale,
     tasksMap,
+    taskCodes,
   ]);
 
   const laneLayouts = useMemo(() => {
@@ -1238,8 +1248,10 @@ export default function GanttChart({
         const contentX = delayWidth + padding;
         const codeWidth = measureSvgText(
           `${code}${item.repeatIndex > 0 ? `·${item.repeatIndex + 1}` : ""}`,
-          8.2,
+          BAR_CODE_FONT_SIZE,
         );
+        const durationX =
+          delayWidth + (tiny ? 0.5 : compact ? 0.5 : 7);
 
         push(
           `<g transform="translate(${x.toFixed(2)} ${y.toFixed(2)})">`,
@@ -1280,16 +1292,23 @@ export default function GanttChart({
             layout.top +
             4 +
             callout.slot * LABEL_SLOT_HEIGHT;
+          const calloutCode =
+            `${code}${item.repeatIndex > 0 ? `·${item.repeatIndex + 1}` : ""}`;
+          const calloutCodeWidth = measureSvgText(
+            calloutCode,
+            LABEL_CODE_FONT_SIZE,
+          );
           calloutParts.push(
             `<g transform="translate(${calloutX.toFixed(2)} ${calloutY.toFixed(2)})">`,
-            `<rect width="${callout.width.toFixed(2)}" height="18" rx="5" fill="#ffffff" stroke="#dbe2ee"/>`,
-            `<rect width="3" height="18" rx="1.5" fill="${escape(task.color)}"/>`,
-            `<text x="10" y="13" font-family="${fontFamily}" font-size="10.2" font-weight="650" fill="#26354e">${escape(task.name)}</text>`,
+            `<rect width="${callout.width.toFixed(2)}" height="22" rx="6" fill="#ffffff" stroke="#dbe2ee"/>`,
+            `<rect width="3" height="22" rx="1.5" fill="${escape(task.color)}"/>`,
+            `<text x="10" y="15" font-family="${monoFamily}" font-size="${LABEL_CODE_FONT_SIZE}" font-weight="700" fill="#6e7b91">${escape(calloutCode)}</text>`,
+            `<text x="${(10 + calloutCodeWidth + 5).toFixed(2)}" y="15" font-family="${fontFamily}" font-size="${LABEL_NAME_FONT_SIZE}" font-weight="650" fill="#26354e">${escape(task.name)}</text>`,
             `</g>`,
           );
         }
         push(
-          `<text x="${contentX.toFixed(2)}" y="11.5" font-family="${monoFamily}" font-size="8.2" font-weight="700" fill="#ffffff">${escape(code)}${item.repeatIndex > 0 ? `<tspan fill="#ffffff" opacity="0.72">·${item.repeatIndex + 1}</tspan>` : ""}</text>`,
+          `<text x="${contentX.toFixed(2)}" y="12" font-family="${monoFamily}" font-size="${BAR_CODE_FONT_SIZE}" font-weight="700" fill="#ffffff">${escape(code)}${item.repeatIndex > 0 ? `<tspan fill="#ffffff" opacity="0.72">·${item.repeatIndex + 1}</tspan>` : ""}</text>`,
         );
         if (!tiny && (isLoopStart || isLoopEnd)) {
           const roleX = contentX + codeWidth + 3;
@@ -1302,7 +1321,7 @@ export default function GanttChart({
           );
         }
         push(
-          `<text x="${contentX.toFixed(2)}" y="${(barHeight - (tiny ? 2 : compact ? 3 : 5)).toFixed(2)}" text-anchor="start" font-family="${monoFamily}" font-size="9.2" font-weight="700" fill="#ffffff">${item.duration.toFixed(1)}s</text>`,
+          `<text x="${durationX.toFixed(2)}" y="${(barHeight - (tiny ? 3 : compact ? 4 : 4)).toFixed(2)}" text-anchor="start" font-family="${monoFamily}" font-size="${BAR_DURATION_FONT_SIZE}" font-weight="700" fill="#ffffff">${item.duration.toFixed(1)}s</text>`,
         );
         if (item.critical) {
           push(
@@ -2189,6 +2208,12 @@ export default function GanttChart({
                               }
                               title={`${code} · ${task.name} · ${displayDuration.toFixed(1)}s`}
                             >
+                              <span className="bar-callout-code">
+                                {code}
+                                {item.repeatIndex > 0 && (
+                                  <em>·{item.repeatIndex + 1}</em>
+                                )}
+                              </span>
                               <strong>{task.name}</strong>
                             </div>
                           )}
