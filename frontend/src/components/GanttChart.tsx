@@ -512,17 +512,12 @@ export default function GanttChart({
         (instance) => instance.lane === lane.id,
       );
       const labelSlots = labelSlotsByLane.get(lane.id) ?? 0;
-      const aboveSlots = Math.ceil(labelSlots / 2);
-      const belowSlots = labelSlots - aboveSlots;
+      const aboveSlots = labelSlots;
       const barTop =
         labelSlots > 0
           ? aboveSlots * LABEL_SLOT_HEIGHT + 4
           : 8;
-      const belowHeight =
-        belowSlots > 0
-          ? 4 + belowSlots * LABEL_SLOT_HEIGHT
-          : 8;
-      const height = barTop + BAR_HEIGHT + belowHeight;
+      const height = barTop + BAR_HEIGHT + 8;
       const labelPaddingTop = Math.max(
         0,
         2 * barTop + BAR_HEIGHT - height,
