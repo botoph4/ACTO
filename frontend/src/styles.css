@@ -3318,6 +3318,24 @@ textarea:focus-visible {
   z-index: 4;
 }
 
+.cycle-band-heading {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.cycle-band-heading em {
+  padding: 1px 4px;
+  border-radius: 3px;
+  color: #315efb;
+  background: #edf2ff;
+  font-size: calc(6.8px * var(--font-scale, 1));
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
 .cycle-band-label small {
   color: #8895aa;
   font-size: calc(7px * var(--font-scale, 1));

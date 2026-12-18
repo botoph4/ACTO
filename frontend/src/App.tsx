@@ -2204,6 +2204,7 @@ export default function App() {
             cycleTime={cycleTime}
             shortestCycleTime={shortestCycleTime}
             ctStartTaskId={ctStartTaskId}
+            ctEndTaskId={ctEndTaskId}
             onSelect={setSelectedTaskId}
             onExportCsv={exportCsv}
             onRunOptimize={optimizeNow}

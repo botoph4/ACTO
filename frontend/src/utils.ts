@@ -30,6 +30,51 @@ export type CycleTimingMetrics = {
   sampleCount: number;
 };
 
+export function calculateIterationCycleTimes(
+  schedule: ScheduleResult,
+  repeatCount: number,
+  startTaskId: string | null,
+  endTaskId: string | null,
+): Array<number | null> {
+  const effectiveRepeat = Math.max(
+    1,
+    schedule.repeat_count ?? repeatCount,
+  );
+  const result = Array<number | null>(effectiveRepeat).fill(null);
+  if (!startTaskId || !endTaskId) return result;
+  const startsByIteration = new Map<number, number>();
+  const endsByIteration = new Map<number, number>();
+  const durationsByIteration = new Map<number, number>();
+  for (const task of schedule.scheduled_tasks) {
+    if ((task.template_id ?? task.id) !== startTaskId) continue;
+    const iteration = task.iteration ?? 1;
+    startsByIteration.set(iteration, task.start);
+    durationsByIteration.set(iteration, task.duration);
+  }
+  for (const task of schedule.scheduled_tasks) {
+    if ((task.template_id ?? task.id) !== endTaskId) continue;
+    endsByIteration.set(task.iteration ?? 1, task.end);
+  }
+  for (let iteration = 1; iteration <= effectiveRepeat; iteration += 1) {
+    if (startTaskId === endTaskId) {
+      const current = startsByIteration.get(iteration);
+      const next = startsByIteration.get(iteration + 1);
+      result[iteration - 1] =
+        current == null
+          ? null
+          : next != null
+            ? Math.max(0, next - current)
+            : (durationsByIteration.get(iteration) ?? null);
+      continue;
+    }
+    const start = startsByIteration.get(iteration);
+    const end = endsByIteration.get(iteration);
+    result[iteration - 1] =
+      start == null || end == null ? null : Math.max(0, end - start);
+  }
+  return result;
+}
+
 export function calculateCycleTiming(
   schedule: ScheduleResult,
   repeatCount: number,

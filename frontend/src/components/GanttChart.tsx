@@ -27,7 +27,12 @@ import {
   type CSSProperties,
 } from "react";
 import type { Scenario, ScheduledTask, ScheduleResult, Task } from "../types";
-import { clamp, formatSeconds, scenarioToGanttXlsx } from "../utils";
+import {
+  calculateIterationCycleTimes,
+  clamp,
+  formatSeconds,
+  scenarioToGanttXlsx,
+} from "../utils";
 
 const BAR_HEIGHT = 40;
 const LABEL_WIDTH = 164;
@@ -267,6 +272,7 @@ type Props = {
   cycleTime: number | null;
   shortestCycleTime: number | null;
   ctStartTaskId: string | null;
+  ctEndTaskId: string | null;
   onSelect: (taskId: string) => void;
   onExportCsv: () => void;
   onRunOptimize: () => void;
@@ -303,6 +309,7 @@ export default function GanttChart({
   cycleTime,
   shortestCycleTime,
   ctStartTaskId,
+  ctEndTaskId,
   onSelect,
   onExportCsv,
   onRunOptimize,
@@ -421,6 +428,18 @@ export default function GanttChart({
         .filter((item) => item.templateId === ctStartTaskId)
         .sort((left, right) => left.repeatIndex - right.repeatIndex),
     [instances, ctStartTaskId],
+  );
+  const iterationCycleTimes = useMemo(
+    () =>
+      schedule
+        ? calculateIterationCycleTimes(
+            schedule,
+            repeatCount,
+            ctStartTaskId,
+            ctEndTaskId,
+          )
+        : [],
+    [schedule, repeatCount, ctStartTaskId, ctEndTaskId],
   );
   const { barLayouts, labelSlotsByLane } = useMemo(() => {
     const layouts = new Map<string, BarLayout>();
@@ -1161,7 +1180,7 @@ export default function GanttChart({
       const x = LABEL_WIDTH + tick * scale;
       if (x > width) continue;
       const overlapsCycleStart = ctCycleInstances.some(
-        (instance) => Math.abs(instance.start - tick) * scale < 44,
+        (instance) => Math.abs(instance.start - tick) * scale < 66,
       );
       push(
         `<line x1="${x}" y1="${EXPORT_HEADER_HEIGHT}" x2="${x}" y2="${bodyTop}" stroke="#e7eaf0"/>`,
@@ -1175,8 +1194,9 @@ export default function GanttChart({
     if (schedule) {
       for (const [index, instance] of ctCycleInstances.entries()) {
         const x = LABEL_WIDTH + instance.start * scale + 5;
+        const iterationCt = iterationCycleTimes[index];
         push(
-          `<text x="${x}" y="${EXPORT_HEADER_HEIGHT + 11}" font-family="${monoFamily}" font-size="7" font-weight="600" fill="#7890c6">第 ${index + 1} 次</text>`,
+          `<text x="${x}" y="${EXPORT_HEADER_HEIGHT + 11}" font-family="${monoFamily}" font-size="7" font-weight="600" fill="#7890c6">第 ${index + 1} 次${iterationCt == null ? "" : ` · CT ${formatSeconds(iterationCt, 1)}`}</text>`,
         );
         push(
           `<text x="${x}" y="${EXPORT_HEADER_HEIGHT + 22}" font-family="${monoFamily}" font-size="7" font-weight="500" fill="#8895aa">${formatSeconds(instance.start, 1)}</text>`,
@@ -1800,7 +1820,7 @@ export default function GanttChart({
               {ticks.map((tick) => {
                 const overlapsCycleStart = ctCycleInstances.some(
                   (instance) =>
-                    Math.abs(instance.start - tick) * scale < 44,
+                    Math.abs(instance.start - tick) * scale < 66,
                 );
                 return (
                   <div
@@ -1827,7 +1847,17 @@ export default function GanttChart({
                     key={`cycle-label-${repeatIndex}`}
                     style={{ left: startInstance.start * scale + 5 }}
                   >
-                    <span>第 {repeatIndex + 1} 次</span>
+                    <div className="cycle-band-heading">
+                      <span>第 {repeatIndex + 1} 次</span>
+                      {iterationCycleTimes[repeatIndex] != null && (
+                        <em>
+                          CT {formatSeconds(
+                            iterationCycleTimes[repeatIndex]!,
+                            1,
+                          )}
+                        </em>
+                      )}
+                    </div>
                     <small>{formatSeconds(startInstance.start, 1)}</small>
                   </div>
                 ))}
