@@ -490,9 +490,13 @@ export default function GanttChart({
             width: candidate.width,
             slot,
           };
-          layout.barTop =
-            28 + slot * LABEL_SLOT_HEIGHT;
         }
+      }
+      const sharedBarTop =
+        slotEnds.length * LABEL_SLOT_HEIGHT + 4;
+      for (const candidate of candidates) {
+        const layout = layouts.get(candidate.instanceId);
+        if (layout) layout.barTop = sharedBarTop;
       }
       slotCounts.set(laneId, slotEnds.length);
     }
@@ -520,6 +524,10 @@ export default function GanttChart({
           ? labelSlots * LABEL_SLOT_HEIGHT + 4
           : 8;
       const height = barTop + BAR_HEIGHT + 8;
+      const labelPaddingTop = Math.max(
+        0,
+        2 * barTop + BAR_HEIGHT - height,
+      );
       const layout = {
         lane,
         instances: laneInstances,
@@ -527,6 +535,7 @@ export default function GanttChart({
         height,
         barTop,
         labelSlots,
+        labelPaddingTop,
       };
       top += height;
       return layout;
@@ -1198,7 +1207,7 @@ export default function GanttChart({
 
     for (const layout of laneLayouts) {
       const y = bodyTop + layout.top;
-      const centerY = y + layout.height / 2;
+      const centerY = y + layout.barTop + BAR_HEIGHT / 2;
       const laneTasks = scenario.tasks.filter(
         (task) => task.lane === layout.lane.id,
       );
@@ -1319,7 +1328,8 @@ export default function GanttChart({
             bodyTop +
             layout.top +
             2 +
-            callout.slot * LABEL_SLOT_HEIGHT;
+            (layout.labelSlots - 1 - callout.slot) *
+              LABEL_SLOT_HEIGHT;
           const calloutCode =
             `${code}${item.repeatIndex > 0 ? `·${item.repeatIndex + 1}` : ""}`;
           const calloutCodeWidth = measureSvgText(
@@ -1991,6 +2001,8 @@ export default function GanttChart({
                 instances: laneInstances,
                 height,
                 barTop: fallbackBarTop,
+                labelSlots,
+                labelPaddingTop,
               }) => {
               const laneTemplateTasks = scenario.tasks.filter(
                 (task) => task.lane === lane.id,
@@ -2008,6 +2020,7 @@ export default function GanttChart({
                     }`}
                     style={{
                       height,
+                      paddingTop: labelPaddingTop,
                     }}
                     draggable
                     title="拖动调整执行单元行顺序"
@@ -2229,7 +2242,8 @@ export default function GanttChart({
                                   left: calloutLeft,
                                   top:
                                     2 +
-                                    callout.slot * LABEL_SLOT_HEIGHT,
+                                    (labelSlots - 1 - callout.slot) *
+                                      LABEL_SLOT_HEIGHT,
                                   width: callout.width,
                                   "--bar-color": task.color,
                                 } as CSSProperties
