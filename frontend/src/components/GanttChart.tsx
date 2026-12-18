@@ -701,13 +701,18 @@ export default function GanttChart({
   const fitToWindow = () => {
     if (!scrollRef.current) return;
     const fit =
-      (scrollRef.current.clientWidth - LABEL_WIDTH - 32) / Math.max(1, totalTime);
+      (scrollRef.current.clientWidth - LABEL_WIDTH - 72) / Math.max(1, totalTime);
     setScale(
       Math.max(
-        MIN_AUTO_FIT_SCALE,
-        Math.round(clamp(fit, 2, 96)),
+        0.5,
+        Math.min(96, Math.floor(fit * 10) / 10),
       ),
     );
+    window.requestAnimationFrame(() => {
+      if (!scrollRef.current) return;
+      scrollRef.current.scrollLeft = 0;
+      scrollRef.current.scrollTop = 0;
+    });
   };
 
   const changeScale = (direction: number) => {
