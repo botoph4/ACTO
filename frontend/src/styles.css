@@ -3932,6 +3932,21 @@ textarea:focus-visible {
   line-height: 1;
 }
 
+.bar-callout-barrier {
+  flex: 0 0 auto;
+  height: 14px;
+  padding: 0 4px;
+  border-radius: 4px;
+  color: #315efb;
+  background: #edf2ff;
+  display: inline-flex;
+  align-items: center;
+  font-size: calc(7.2px * var(--bar-font-scale));
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1;
+}
+
 .critical-rail {
   position: absolute;
   z-index: 2;

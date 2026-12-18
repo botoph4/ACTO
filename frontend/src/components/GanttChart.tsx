@@ -343,10 +343,13 @@ export default function GanttChart({
     scenario.loop?.release_after_task_id || null;
   const barrierLaneIds = scenario.barrier_lane_ids ?? [];
   const barrierCategories = scenario.barrier_categories ?? [];
+  const barrierActive =
+    barrierLaneIds.length + barrierCategories.length >= 2;
   const activeBarrierLaneIds = new Set(
-    barrierLaneIds.length + barrierCategories.length >= 2
-      ? barrierLaneIds
-      : [],
+    barrierActive ? barrierLaneIds : [],
+  );
+  const activeBarrierCategories = new Set(
+    barrierActive ? barrierCategories : [],
   );
   const instances = useMemo<GanttInstance[]>(
     () => {
@@ -456,7 +459,11 @@ export default function GanttChart({
             measureSvgText(task.name, LABEL_NAME_FONT_SIZE),
         ) + 26;
       const calloutWidth = Math.max(
-        naturalCalloutWidth,
+        naturalCalloutWidth +
+          (activeBarrierLaneIds.has(task.lane) ||
+          activeBarrierCategories.has(task.category)
+            ? 32
+            : 0),
         visualWidth,
       );
       const left =
@@ -512,6 +519,8 @@ export default function GanttChart({
     scale,
     tasksMap,
     taskCodes,
+    barrierLaneIds,
+    barrierCategories,
   ]);
 
   const laneLayouts = useMemo(() => {
@@ -1282,6 +1291,9 @@ export default function GanttChart({
           manualStartForIteration(task, item.repeatIndex + 1) != null;
         const isLoopStart = task.id === loopStartTaskId;
         const isLoopEnd = task.id === loopReleaseTaskId;
+        const barrierMember =
+          activeBarrierLaneIds.has(task.lane) ||
+          activeBarrierCategories.has(task.category);
         const radius = tiny ? 4 : compact ? 6 : 8;
         const clipId = `bar-${barIndex}`;
         const contentX = delayWidth + padding;
@@ -1338,12 +1350,16 @@ export default function GanttChart({
             calloutCode,
             LABEL_CODE_FONT_SIZE,
           );
+          const barrierBadge = barrierMember
+            ? `<rect x="${(callout.width - 34).toFixed(2)}" y="4" width="28" height="14" rx="4" fill="#edf2ff"/><text x="${(callout.width - 20).toFixed(2)}" y="13.5" text-anchor="middle" font-family="${fontFamily}" font-size="7.2" font-weight="700" fill="#315efb">屏障</text>`
+            : "";
           calloutParts.push(
             `<g transform="translate(${calloutX.toFixed(2)} ${calloutY.toFixed(2)})">`,
             `<rect width="${callout.width.toFixed(2)}" height="22" rx="6" fill="#ffffff" stroke="#dbe2ee"/>`,
             `<rect width="3" height="22" rx="1.5" fill="${escape(task.color)}"/>`,
             `<text x="10" y="15" font-family="${monoFamily}" font-size="${LABEL_CODE_FONT_SIZE}" font-weight="700" fill="#6e7b91">${escape(calloutCode)}</text>`,
             `<text x="${(10 + calloutCodeWidth + 5).toFixed(2)}" y="15" font-family="${fontFamily}" font-size="${LABEL_NAME_FONT_SIZE}" font-weight="650" fill="#26354e">${escape(task.name)}</text>`,
+            barrierBadge,
             `</g>`,
           );
         }
@@ -2208,6 +2224,9 @@ export default function GanttChart({
                         ) != null || preview != null;
                       const isLoopStart = task.id === loopStartTaskId;
                       const isLoopEnd = task.id === loopReleaseTaskId;
+                      const barrierMember =
+                        activeBarrierLaneIds.has(task.lane) ||
+                        activeBarrierCategories.has(task.category);
                       const canMove = true;
                       const canResize = item.repeatIndex === 0;
                       const showDependencyPorts = showDependencies;
@@ -2259,6 +2278,11 @@ export default function GanttChart({
                                 )}
                               </span>
                               <strong>{task.name}</strong>
+                              {barrierMember && (
+                                <em className="bar-callout-barrier">
+                                  屏障
+                                </em>
+                              )}
                             </div>
                           )}
                           <button
